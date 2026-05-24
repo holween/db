@@ -100,6 +100,26 @@ cd /home/apprentice/codes/db/build
 make clean
 ```
 
----
+## 6. Develop guide
 
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+Before starting development, read the [develop plan](./page_segment_development_plan.md).
+
+Then clarify with the user which one of the three work items you should develop:
+
+- `clustered page`
+- `heap page`
+- `segment` and `superblock`
+
+Do not begin coding until the selected work item is clear.
+
+After the work item is confirmed, follow the collaboration instructions in the
+develop plan before editing code:
+
+- Check the current Git status.
+- Pull the latest `main`.
+- Create or switch to the appropriate development branch.
+- Keep the branch synchronized with `main` during development.
+- Run the documented build and test commands before submitting changes.
+
+Use the file ownership and scope rules in the develop plan to decide which files
+to edit, what tests to add, and which TODOs are out of scope.
