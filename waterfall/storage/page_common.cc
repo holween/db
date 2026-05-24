@@ -78,6 +78,9 @@ error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
 
     page_offset_t *begin = slots_begin();
     page_offset_t *new_begin = begin - 1;
+    if (reinterpret_cast<unsigned char *>(new_begin) <
+        page_ + header->get_free_space())
+        return utils::system_errors::system_ENOSPC;
     ::memmove(
         new_begin,
         begin,
