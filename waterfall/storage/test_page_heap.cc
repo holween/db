@@ -67,7 +67,7 @@ TEST_F(HeapPageTest, KeepsSlotsInInsertionOrder)
     EXPECT_LT(page.get_record(1), page.get_record(2));
 }
 
-TEST_F(HeapPageTest, RemoveMarksRecordTomstone)
+TEST_F(HeapPageTest, RemoveMarksRecordTombstone)
 {
     heap_page page(page_buffer_);
     page.initialize_page();
