@@ -16,7 +16,7 @@
 - 实现 `clustered` 页面
 - 实现 `heap` 页面
 
-1. 段，位于`docs/storage.tex` 100-119行
+2. 段，位于`docs/storage.tex` 100-119行
 - 实现 `superblock` 双缓冲策略
 - 实现段的管理操作，例如添加、删除、查询页面是否在段中等
 
