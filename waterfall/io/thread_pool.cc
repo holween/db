@@ -11,7 +11,7 @@
 
 namespace wf::io {
 
-thread_pool::~thread_pool() { shutdown(); }
+thread_pool::~thread_pool() { join_all(); }
 
 void thread_pool::shutdown() { join_all(); }
 

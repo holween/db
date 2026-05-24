@@ -6,6 +6,6 @@
 # @author niexw
 # @email niexiaowen@uestc.edu.cn
 #
-PDFS := install.pdf handout.pdf utils.pdf storage.pdf io.pdf
+PDFS := install.pdf handout.pdf utils.pdf storage.pdf io.pdf develop_record.pdf
 
 include $(SOURCE_DIR)/rules/latex.mk

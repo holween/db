@@ -287,9 +287,9 @@ error_info physical_record::required_size(
     size = sizeof(unsigned short);
 
     // payload
-    size_t payload_size;
+    size_t payload_size = 0;
     error_info err = record_payload::required_size(t, payload_size);
-    if (err != utils::OK) return 0;
+    if (err != utils::OK) return err;
     size += payload_size;
 
     // overflow

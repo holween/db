@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  format:
+    name: Format check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format
+
+      - name: Check C++ formatting
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git fetch origin "${{ github.base_ref }}"
+            files=$(git diff --name-only --diff-filter=ACMRT "origin/${{ github.base_ref }}...HEAD" -- \
+              'waterfall/*.cc' 'waterfall/*.h' 'waterfall/**/*.cc' 'waterfall/**/*.h')
+          else
+            files=$(git diff --name-only --diff-filter=ACMRT "${{ github.event.before }}" "${{ github.sha }}" -- \
+              'waterfall/*.cc' 'waterfall/*.h' 'waterfall/**/*.cc' 'waterfall/**/*.h')
+          fi
+
+          if [[ -z "${files}" ]]; then
+            exit 0
+          fi
+
+          printf '%s\n' "${files}" | xargs -r clang-format --dry-run --Werror
+
+  build-test-lint:
+    name: Debug sanitizer build, test, and lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang-tidy \
+            g++ \
+            libcrc32c-dev \
+            libgtest-dev \
+            libmimalloc-dev \
+            libroaring-dev \
+            liburing-dev \
+            make
+
+      - name: Create build directory
+        run: mkdir -p build
+
+      - name: Build with debug sanitizers
+        working-directory: build
+        run: make -f ../Makefile BUILD_TYPE=DEBUG all
+
+      - name: Run unit tests
+        working-directory: build
+        run: make BUILD_TYPE=DEBUG test
+
+      - name: Run lint
+        working-directory: build
+        run: make BUILD_TYPE=DEBUG lint

@@ -12,8 +12,8 @@ __LINT_MK__ := 1
 include $(SOURCE_DIR)/rules/target.mk
 
 # lint选项
-export C_LINTFLAGS
-export CXX_LINTFLAGS += -std=c++20
+export C_LINTFLAGS += -include $(SOURCE_DIR)/$(PROJECT_NAME)/config.h
+export CXX_LINTFLAGS += -std=c++20 -include $(SOURCE_DIR)/$(PROJECT_NAME)/config.h
 
 # 编译规则
 # .c -> .lint

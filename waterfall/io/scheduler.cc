@@ -150,7 +150,7 @@ size_t scheduler_service::do_run_one(worker_info &info)
                 // 不需要重新加锁，task_cleanup析构会重新加锁
             } else {
                 // 取出的是一个异步操作
-                int result = reinterpret_cast<intptr_t>(
+                intptr_t result = reinterpret_cast<intptr_t>(
                     o->result_); // 在锁内取出，这个位置放到是事件
 
                 if (more_handlers) // 唤醒下一个线程，必须在锁内
