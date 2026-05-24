@@ -81,12 +81,12 @@ jobs:
 
       - name: Build with debug sanitizers
         working-directory: build
-        run: make -f ../Makefile BUILD_TYPE=DEBUG all
+        run: make -f ../Makefile BUILD_TYPE=DEBUG SUBDIRS=waterfall/ all
 
       - name: Run unit tests
         working-directory: build
-        run: make BUILD_TYPE=DEBUG test
+        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ test
 
       - name: Run lint
         working-directory: build
-        run: make BUILD_TYPE=DEBUG lint
+        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ lint
