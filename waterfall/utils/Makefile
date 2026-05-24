@@ -6,6 +6,8 @@
 # @author niexw
 # @email niexiaowen@uestc.edu.cn
 #
+override SUBDIRS :=
+
 STATIC_LIBS := libutils.a
 PROGRAMS := test_leb128 test_arena test_slice test_crc32c test_roaring \
 	test_noncopyable test_call_stack
