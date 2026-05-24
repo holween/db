@@ -56,6 +56,16 @@ jobs:
             clang-tidy \
             cmake \
             g++ \
+            latexmk \
+            biber \
+            texlive-bibtex-extra \
+            texlive-fonts-recommended \
+            texlive-latex-extra \
+            texlive-latex-recommended \
+            texlive-lang-chinese \
+            texlive-pictures \
+            texlive-science \
+            texlive-xetex \
             libgtest-dev \
             libmimalloc-dev \
             libroaring-dev \
@@ -81,12 +91,12 @@ jobs:
 
       - name: Build with debug sanitizers
         working-directory: build
-        run: make -f ../Makefile BUILD_TYPE=DEBUG SUBDIRS=waterfall/ all
+        run: make -f ../Makefile BUILD_TYPE=DEBUG all
 
       - name: Run unit tests
         working-directory: build
-        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ test
+        run: make BUILD_TYPE=DEBUG test
 
       - name: Run lint
         working-directory: build
-        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ lint
+        run: make BUILD_TYPE=DEBUG lint
