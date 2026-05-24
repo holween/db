@@ -1,3 +1,5 @@
 build/*
 third/*
 .vscode/*
+/.codex/
+.codex

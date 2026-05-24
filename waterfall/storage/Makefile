@@ -9,14 +9,22 @@
 INCLUDE := $(SOURCE_DIR)
 
 STATIC_LIBS := libstorage.a
-PROGRAMS := test_tuple test_record
+PROGRAMS := test_tuple test_record test_page_clustered test_page_heap
 
-libstorage.a_SOURCES := error.cc record.cc
+libstorage.a_SOURCES := error.cc record.cc page_common.cc page_clustered.cc page_heap.cc
 
 test_tuple_SOURCES := test_tuple.cc
 test_tuple_LOCAL_LIBS := -lutils
 
 test_record_SOURCES := test_record.cc
 test_record_LOCAL_LIBS := -lstorage -lutils
+
+test_page_clustered_SOURCES := test_page_clustered.cc
+test_page_clustered_LOCAL_LIBS := -lstorage -lutils
+test_page_clustered_SYSTEM_LIBS := -lcrc32c
+
+test_page_heap_SOURCES := test_page_heap.cc
+test_page_heap_LOCAL_LIBS := -lstorage -lutils
+test_page_heap_SYSTEM_LIBS := -lcrc32c
 
 include $(SOURCE_DIR)/rules/program.mk

@@ -1,0 +1,26 @@
+\section{Segment}
+
+本页文档对应 \texttt{waterfall/storage/segment.h} 和
+\texttt{waterfall/storage/segment.cc}。当前段实现仍处于接口整理阶段，
+主要已有内容是基于 Roaring Bitmap 的页面成员集合。
+
+\subsection{当前接口}
+
+\texttt{segment\_bitmap} 当前提供以下能力：
+
+\begin{itemize}
+  \item \texttt{add\_page(page\_id)}：把页面加入段成员集合。
+  \item \texttt{del\_page(page\_id)}：把页面从段成员集合中移除。
+  \item \texttt{serialize\_to\_slice(error, arena)}：把 bitmap 序列化到 arena 分配的 slice。
+  \item \texttt{deserialize\_from\_slice(slice)}：预留反序列化接口。
+\end{itemize}
+
+\subsection{当前依赖}
+
+段模块依赖页面公共接口中的 \texttt{page\_id\_t}。它不应依赖
+\texttt{heap\_page} 或 \texttt{clustered\_page} 的具体实现。
+
+\subsection{未完成项}
+
+当前还需要补齐 \texttt{segment\_bitmap} 的生命周期管理、contains 查询、
+成员数量查询、反序列化失败语义，以及 superblock 双缓冲结构和主备版本选择规则。

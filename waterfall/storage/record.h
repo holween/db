@@ -15,7 +15,7 @@
 #include <waterfall/utils/arena.h>
 #include <waterfall/schema/scn.h>
 #include "tuple.h"
-#include "page.h"
+#include "page_common.h"
 #include "error.h"
 
 namespace wf::storage {
@@ -63,8 +63,7 @@ class record_payload
     static error_info required_size(const logical_tuple &t, size_t &size);
     error_info encode_tuple(const logical_tuple &t);
     error_info decode_record(logical_tuple &t);
-    error_info
-    retrieve_field(size_t index, char_slice &field, utils::object_arena &arena);
+    error_info retrieve_field(size_t index, char_slice &field, utils::object_arena &arena);
 
   private:
     error_info decode_fields_(

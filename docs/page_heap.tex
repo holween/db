@@ -1,0 +1,33 @@
+\section{Heap Page}
+
+本页文档对应 \texttt{waterfall/storage/page\_heap.h} 和
+\texttt{waterfall/storage/page\_heap.cc}。heap 页面只保留堆页特有行为；
+公共页面结构和页内记录写入逻辑由 \texttt{page\_common.h} 和
+\texttt{page\_common.cc} 提供。
+
+\subsection{当前接口}
+
+\texttt{heap\_page} 继承 \texttt{page\_base}，提供以下能力：
+
+\begin{itemize}
+  \item \texttt{initialize\_page()}：初始化页面并设置 heap page 类型位。
+  \item \texttt{insert\_record(header, tuple)}：向页面追加记录，并按插入顺序追加 slot。
+  \item \texttt{get\_record(slot\_index)}：按 slot 下标返回页内记录偏移量；下标无效返回 0。
+  \item \texttt{remove\_record(slot\_index)}：按 slot 下标定位记录并设置 tombstone。
+\end{itemize}
+
+\subsection{行为约定}
+
+Heap 页面当前采用插入顺序组织 slot。记录数据本体由公共层写入页内空闲空间，
+slot 数组中的每个元素保存对应记录的页内偏移量。
+
+删除只设置 \texttt{physical\_record} 的 tombstone 标记，不压缩记录区，
+不回收 slot，也不减少 \texttt{num\_records}。
+
+\subsection{本轮开发边界}
+
+本轮 heap 页面只负责单页内按插入顺序组织记录。当前还需要继续稳定
+slot 下标定位、删除 tombstone 语义、空间不足返回值和对应测试。
+
+外部 \texttt{record\_id} 结构、slot 复用、页内碎片整理、跨页 overflow 记录和
+buffer manager 对接不属于本轮 heap 页面交付目标。

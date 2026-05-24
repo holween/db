@@ -1,0 +1,35 @@
+\section{Clustered Page}
+
+本页文档对应 \texttt{waterfall/storage/page\_clustered.h} 和
+\texttt{waterfall/storage/page\_clustered.cc}。当前实现已经从页面公共层中拆出，
+只保留 clustered 页面特有行为；页面头、slot 管理、记录写入、checksum 等公共逻辑
+由 \texttt{page\_common.h} 和 \texttt{page\_common.cc} 提供。
+
+\subsection{当前接口}
+
+\texttt{clustered\_page} 继承 \texttt{page\_base}，提供以下能力：
+
+\begin{itemize}
+  \item \texttt{initialize\_page()}：初始化页面并设置 clustered page 类型位。
+  \item \texttt{insert\_record(header, tuple)}：以 tuple 第一个字段作为 key 插入记录。
+  \item \texttt{find\_record(key)}：按 key 查找未删除记录，返回页内记录偏移量；未找到返回 0。
+  \item \texttt{remove\_record(key)}：按 key 查找记录并设置 tombstone，不回收 slot。
+  \item \texttt{update\_record(tuple)}：按 tuple 第一个字段定位旧记录，先 tombstone 旧记录，再插入新记录。
+\end{itemize}
+
+\subsection{行为约定}
+
+Clustered 页面当前采用页面内有序 slot 组织：记录数据本体按页面空闲空间顺序写入，
+slot 数组按 key 升序排列。key 取自 \texttt{logical\_tuple} 的第一个字段，
+比较规则使用 \texttt{char\_slice::compare()}。
+
+当前实现不允许重复 key。删除只设置 \texttt{physical\_record} 的 tombstone 标记，
+\texttt{num\_records} 和 slot 数组不收缩。
+
+\subsection{本轮开发边界}
+
+本轮 clustered 页面只负责单页内的 key 有序 slot 组织。当前还需要继续稳定
+key 提取、重复 key 处理、删除 tombstone 语义、空间不足返回值和对应测试。
+
+btree 页面分裂、父子节点维护、跨页 overflow 记录、MVCC/version 链和
+buffer manager 对接不属于本轮 clustered 页面交付目标。
