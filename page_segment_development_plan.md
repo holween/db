@@ -1,34 +1,42 @@
-# 页面 + 段任务组合开发说明（严格遵循版）
+# 页面 + 段任务说明
+
+## 0. 开发流程
+
+本轮开发由三人同步进行，各自在对应的dev分支开发，完成开发，测试，文档工作以后提PR合并到主分支，禁止直接向主分支push：
+- 页面公共层：公共页面结构集中在[page_common.cc](./waterfall/storage/page_common.cc)和[page_common.h](./waterfall/storage/page_common.h)，[page.h](./waterfall/storage/page.h)只作为页面接口聚合头，禁止在`heap`和`clustered`头文件中重复定义公共类型
+- clustered页面开发：主要改动文件在[page_clustered.cc](./waterfall/storage/page_clustered.cc)和[page_clustered.h](./waterfall/storage/page_clustered.h),并负责编写测试[test_page_clustered.cc](./waterfall/storage/test_page_clustered.cc)以及文档[page_clustered.tex](./docs/page_clustered.tex)
+- heap页面开发：主要改动文件在[page_heap.cc](./waterfall/storage/page_heap.cc)和[page_heap.h](./waterfall/storage/page_heap.h),并负责编写测试[test_page_heap.cc](./waterfall/storage/test_page_heap.cc)以及文档[page_heap.tex](./docs/page_heap.tex)
+- 段开发：主要改动文件在[segment.cc](./waterfall/storage/segment.cc)和[segment.h](./waterfall/storage/segment.h),并负责编写测试[test_segment.cc](./waterfall/storage/test_segment.cc)以及文档[segment.tex](./docs/segment.tex)
 
 ## 1. 任务定位
 
-本说明严格对应 `docs/storage.tex` 中由本组负责的两个主题 TODO：
+本说明严格对应 `docs/storage.tex` 中的两个主题 TODO：
 
-1. 页面
+1. 页面，位于`docs/storage.tex` 63-98行
 - 实现 `clustered` 页面
 - 实现 `heap` 页面
 
-2. 段
+2. 段，位于`docs/storage.tex` 100-119行
 - 实现 `superblock` 双缓冲策略
 - 实现段的管理操作，例如添加、删除、查询页面是否在段中等
 
-本组**不负责**以下其余 TODO：
+**不负责**以下其余 TODO：
 
 - 记录主题中的 `overflow` 记录方案
 - 记录主题中的 `version` 记录方案
 - `btree` 索引
 - `buffer` 管理层
 
-因此，本轮开发目标必须严格限制在“页面 + 段”范围内，不额外扩展到其他组任务。但同时，本组实现也不能过于草率，至少要满足：
+因此，本轮开发目标必须严格限制在“页面 + 段”范围内，不额外扩展到其他任务。实现也不能过于草率，至少要满足：
 
 - 代码结构清晰
 - 行为语义稳定
 - 能通过编译和测试
-- 不阻碍后续其他组继续开发
+- 不阻碍其余任务开发
 
-换句话说，本组交付的不是完整存储引擎，而是**页面层与段层的可继续扩展版本**。
+即交付的不是完整存储引擎，而是**页面层与段层的可继续扩展版本**。
 
-## 2. 严格任务目标
+# 2. 严格任务目标
 
 ## 2.1 页面任务目标
 
@@ -64,9 +72,9 @@
 4. `superblock` 至少有主/备两个版本，并具备明确切换规则。
 5. 能在读取时判断哪个 `superblock` 版本有效。
 
-## 3. 本组交付边界
+## 3. 交付边界
 
-为了避免侵入其他组任务，本组需要明确以下边界。
+为了避免侵入其他组任务，需要明确以下边界。
 
 ### 3.1 可以做的内容
 
@@ -88,7 +96,7 @@
 
 ### 3.3 可接受的预留
 
-为了让后续组能接着开发，可以做以下“预留但不实现”：
+为了让后续功能接着开发，可以做以下“预留但不实现”：
 
 - 在页面接口中保留以后支持 overflow / version 的扩展点
 - 在 `clustered page` 中保留未来与 btree 叶子页融合的可能性
@@ -161,7 +169,6 @@
 - 这里的 `clustered page` 只需要做到“页面内部的有序记录组织”
 - 不要求扩展到真正的 btree 页面分裂、父子节点传播等逻辑
 
-这是严格遵循 TODO 边界后的合理收敛，不算越界。
 
 ## 6. 段任务的实现要求
 
@@ -205,7 +212,7 @@
 
 目标：
 
-- 把 `page.cc`、`segment.cc` 纳入 `libstorage.a`
+- 把 `page_common.cc`、`page_clustered.cc`、`page_heap.cc`、`segment.cc` 纳入 `libstorage.a`
 - 增加页面与段的测试目标
 
 原因：
@@ -219,6 +226,7 @@
 
 - 补齐 `page_slots`
 - 明确页内布局与 slot 约束
+- 公共页面结构只在 `page_common.h` / `page_common.cc` 中维护
 
 这一步是 `heap page` 与 `clustered page` 的共同前置。
 
@@ -260,22 +268,22 @@
 - 明确接口行为
 - 为其他组提供可依赖版本
 
-## 8. 对后续其他组的兼容要求
+## 8. 对后续其他功能的兼容要求
 
-由于其他 TODO 是别组任务，本组实现必须特别注意可扩展性。
+由于其他 TODO 是后续任务，本轮开发应注意可扩展性。
 
-### 8.1 对记录组的兼容
+### 8.1 对记录的兼容
 
 - 页面接口不能假定所有记录都是非 overflow、非 version
 - 至少要允许已有 `physical_record` 头部格式继续扩展
 
-### 8.2 对 btree 组的兼容
+### 8.2 对 btree 的兼容
 
 - `clustered page` 的 key 有序语义要稳定
 - 不要把页面接口写死成只能服务堆页面
 - 允许以后把 `clustered page` 与 btree 叶节点进一步对接
 
-### 8.3 对 buffer 组的兼容
+### 8.3 对 buffer 的兼容
 
 - 页面对象应尽量围绕“单页内存视图”设计
 - 不把文件 I/O、缓存替换策略硬编码到页面层
@@ -323,12 +331,12 @@
 
 ## 11. 最终结论
 
-本组本轮任务不是“尽量多做”，而是：
+本轮任务不是“尽量多做”，而是：
 
 - **严格完成页面主题**
 - **严格完成段主题**
 - **明确不做其余 TODO**
-- **把交付质量控制在别人能继续接手开发的水平**
+- **把交付质量控制在能继续接手开发的水平**
 
 因此，本轮开发的正确目标不是做成完整数据库，而是交付一个：
 

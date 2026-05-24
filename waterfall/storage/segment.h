@@ -3,8 +3,8 @@
 // @brief
 // 段
 //
-// @author niexw
-// @email niexiaowen@uestc.edu.cn
+// @author ApprenTice-Geo
+// @github https://github.com/Apprentice-Geo
 //
 #pragma once
 
