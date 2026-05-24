@@ -170,9 +170,24 @@ error_info clustered_page::update_record(const logical_tuple &tuple)
     if (err != utils::OK) return err;
 
     unsigned short record_header = record.get_header() & ~kRecordHeaderTomstone;
+
+    page_offset_t new_record_offset = 0;
+    err = write_record(record_header, tuple, new_record_offset);
+    if (err != utils::OK) return err;
+
+    utils::char_slice key;
+    err = parse_record_key(page_, new_record_offset, key);
+    if (err != utils::OK) return err;
+
+    page_slots slots(page_);
+    err = slots.insert_slot(lower_bound_slot(page_, key), new_record_offset);
+    if (err != utils::OK) return err;
+
     err = mark_record_tomstone(record_offset);
     if (err != utils::OK) return err;
-    return insert_record(record_header, tuple);
+
+    header()->set_crc32(compute_checksum());
+    return utils::OK;
 }
 
 page_offset_t clustered_page::find_record(const utils::char_slice &key)
