@@ -8,6 +8,8 @@
 #
 INCLUDE := $(SOURCE_DIR)
 
+override SUBDIRS :=
+
 STATIC_LIBS := libstorage.a
 PROGRAMS := test_tuple test_record test_page_clustered test_page_heap
 

@@ -39,7 +39,8 @@ OUTPUT_PDFS := $(call _add_build_dir_prefix,$(PDFS))
 
 # 根据.fls文件生成PDF的输入文件依赖
 define _pdf_input_dependencies
-$(shell grep '^INPUT ' $(patsubst %.pdf,%.fls,$1) | cut -d' ' -f2 | \
+$(shell if [ -f $(patsubst %.pdf,%.fls,$1) ]; then \
+    grep '^INPUT ' $(patsubst %.pdf,%.fls,$1) | cut -d' ' -f2 | \
     grep -E '\.(tex|bib|png|jpg|jpeg|pdf|eps|svg|bbl|bst|cls|sty|cfg)$$' | \
     sed 's|^\./||' | \
     while read file; do \
@@ -48,7 +49,8 @@ $(shell grep '^INPUT ' $(patsubst %.pdf,%.fls,$1) | cut -d' ' -f2 | \
         elif [ -f "$$file" ]; then \
             echo "$$file"; \
         fi; \
-    done)
+    done; \
+fi)
 endef
 
 # 设定目标与对象之间的依赖

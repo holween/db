@@ -8,6 +8,8 @@
 #
 INCLUDE := $(SOURCE_DIR)
 
+override SUBDIRS :=
+
 STATIC_LIBS := libio.a
 
 libio.a_SOURCES := error.cc service.cc thread.cc thread_pool.cc scheduler.cc \

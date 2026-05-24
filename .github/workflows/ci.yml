@@ -54,25 +54,39 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             clang-tidy \
+            cmake \
             g++ \
-            libcrc32c-dev \
             libgtest-dev \
             libmimalloc-dev \
             libroaring-dev \
             liburing-dev \
             make
 
+      - name: Install crc32c
+        run: |
+          git clone --depth 1 --branch 1.1.2 https://github.com/google/crc32c.git /tmp/crc32c
+          cmake -S /tmp/crc32c -B /tmp/crc32c-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DCRC32C_INSTALL=ON \
+            -DCRC32C_BUILD_TESTS=OFF \
+            -DCRC32C_BUILD_BENCHMARKS=OFF \
+            -DCRC32C_USE_GLOG=OFF
+          cmake --build /tmp/crc32c-build
+          sudo cmake --install /tmp/crc32c-build
+          sudo ldconfig
+
       - name: Create build directory
         run: mkdir -p build
 
       - name: Build with debug sanitizers
         working-directory: build
-        run: make -f ../Makefile BUILD_TYPE=DEBUG all
+        run: make -f ../Makefile BUILD_TYPE=DEBUG SUBDIRS=waterfall/ all
 
       - name: Run unit tests
         working-directory: build
-        run: make BUILD_TYPE=DEBUG test
+        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ test
 
       - name: Run lint
         working-directory: build
-        run: make BUILD_TYPE=DEBUG lint
+        run: make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ lint

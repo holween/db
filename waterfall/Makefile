@@ -6,7 +6,7 @@
 # @author niexw
 # @email niexiaowen@uestc.edu.cn
 #
-SUBDIRS := meta/ utils/ io/ storage/
+override SUBDIRS := meta/ utils/ io/ storage/
 
 storage/: utils/
 

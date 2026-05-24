@@ -6,6 +6,8 @@
 # @author niexw
 # @email niexiaowen@uestc.edu.cn
 #
+override SUBDIRS :=
+
 INCLUDE := $(SOURCE_DIR)
 
 PROGRAMS := test_static_hash test_type_index test_quote test_tag_invoke
