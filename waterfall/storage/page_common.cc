@@ -77,10 +77,13 @@ error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
         return utils::system_errors::system_EINVAL;
 
     page_offset_t *begin = slots_begin();
-    page_offset_t *new_begin = begin - 1;
-    if (reinterpret_cast<unsigned char *>(new_begin) <
-        page_ + header->get_free_space())
+    size_t slot_begin_offset =
+        static_cast<size_t>(reinterpret_cast<unsigned char *>(begin) - page_);
+    size_t required_offset =
+        static_cast<size_t>(header->get_free_space()) + sizeof(page_offset_t);
+    if (slot_begin_offset < required_offset)
         return utils::system_errors::system_ENOSPC;
+    page_offset_t *new_begin = begin - 1;
     ::memmove(
         new_begin,
         begin,
