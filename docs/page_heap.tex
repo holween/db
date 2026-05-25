@@ -24,9 +24,42 @@ slot 数组中的每个元素保存对应记录的页内偏移量。
 删除只设置 \texttt{physical\_record} 的 tombstone 标记，不压缩记录区，
 不回收 slot，也不减少 \texttt{num\_records}。
 
+\subsection{边界检查}
+
+\begin{itemize}
+  \item \texttt{get\_record(slot\_index)}：当 \texttt{slot\_index >= num\_records} 时返回 0。
+  \item \texttt{remove\_record(slot\_index)}：当 slot 无效或记录已被删除时返回 \texttt{EINVAL}。
+  \item \texttt{insert\_record()}：当页面空间不足时返回 \texttt{ENOSPC}。
+\end{itemize}
+
+\subsection{空间管理}
+
+每次插入记录后，页面头部的 \texttt{free\_space} 和 \texttt{free\_size} 会正确更新：
+\begin{itemize}
+  \item \texttt{free\_space} 指向下一个记录写入位置。
+  \item \texttt{free\_size} 表示剩余可用空间（包含 slot 占用）。
+  \item \texttt{num\_records} 表示记录数（包含已删除记录）。
+\end{itemize}
+
+\subsection{测试覆盖}
+
+当前测试用例覆盖以下场景：
+
+\begin{itemize}
+  \item \texttt{Initialize}：页面初始化，验证类型位和初始状态。
+  \item \texttt{KeepsSlotsInInsertionOrder}：验证 slot 按插入顺序排列。
+  \item \texttt{RemoveMarksRecordTombstone}：验证删除标记 tombstone。
+  \item \texttt{InvalidSlotIndex}：验证无效 slot 索引返回 0。
+  \item \texttt{RemoveInvalidSlot}：验证删除无效 slot 返回错误。
+  \item \texttt{RemoveAlreadyRemovedRecord}：验证重复删除返回错误。
+  \item \texttt{FreeSpaceConsistency}：验证空间一致性维护。
+  \item \texttt{MultipleInsertAndRemove}：验证混合插入删除操作。
+  \item \texttt{InsertUntilPageFull}：验证空间不足时返回错误。
+\end{itemize}
+
 \subsection{本轮开发边界}
 
-本轮 heap 页面只负责单页内按插入顺序组织记录。当前还需要继续稳定
+本轮 heap 页面已完成单页内按插入顺序组织记录，包括：
 slot 下标定位、删除 tombstone 语义、空间不足返回值和对应测试。
 
 外部 \texttt{record\_id} 结构、slot 复用、页内碎片整理、跨页 overflow 记录和
