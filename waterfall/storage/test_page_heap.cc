@@ -84,6 +84,114 @@ TEST_F(HeapPageTest, RemoveMarksRecordTombstone)
     EXPECT_TRUE(record.is_tomstone());
 }
 
+TEST_F(HeapPageTest, InvalidSlotIndex)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    wf::utils::object_arena arena;
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
+
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
+    EXPECT_EQ(header->get_num_records(), 1);
+
+    EXPECT_EQ(page.get_record(1), 0);
+    EXPECT_EQ(page.get_record(100), 0);
+}
+
+TEST_F(HeapPageTest, RemoveInvalidSlot)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    EXPECT_NE(page.remove_record(0), utils::OK);
+    EXPECT_NE(page.remove_record(100), utils::OK);
+}
+
+TEST_F(HeapPageTest, RemoveAlreadyRemovedRecord)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    wf::utils::object_arena arena;
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
+
+    EXPECT_EQ(page.remove_record(0), utils::OK);
+    EXPECT_NE(page.remove_record(0), utils::OK);
+}
+
+TEST_F(HeapPageTest, FreeSpaceConsistency)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
+    size_t initial_free_size = header->get_free_size();
+    page_offset_t initial_free_space = header->get_free_space();
+
+    wf::utils::object_arena arena;
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
+
+    size_t after_insert_free_size = header->get_free_size();
+    page_offset_t after_insert_free_space = header->get_free_space();
+
+    EXPECT_LT(after_insert_free_size, initial_free_size);
+    EXPECT_GT(after_insert_free_space, initial_free_space);
+
+    EXPECT_EQ(header->get_num_records(), 1);
+}
+
+TEST_F(HeapPageTest, MultipleInsertAndRemove)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    wf::utils::object_arena arena;
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k2", "v2")), utils::OK);
+    EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k3", "v3")), utils::OK);
+
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
+    EXPECT_EQ(header->get_num_records(), 3);
+
+    EXPECT_EQ(page.remove_record(1), utils::OK);
+
+    physical_record record;
+    page_offset_t offset = page.get_record(1);
+    EXPECT_EQ(record.attach_record(page_buffer_ + offset), utils::OK);
+    EXPECT_TRUE(record.is_tomstone());
+
+    EXPECT_EQ(page.get_record(0), page.get_record(0));
+    EXPECT_EQ(page.get_record(2), page.get_record(2));
+}
+
+TEST_F(HeapPageTest, InsertUntilPageFull)
+{
+    heap_page page(page_buffer_);
+    page.initialize_page();
+
+    wf::utils::object_arena arena;
+
+    char large_value[1000];
+    ::memset(large_value, 'x', sizeof(large_value) - 1);
+    large_value[sizeof(large_value) - 1] = '\0';
+
+    int insert_count = 0;
+    error_info err = utils::OK;
+    while (err == utils::OK) {
+        err = page.insert_record(0, make_tuple(arena, "key", large_value));
+        if (err == utils::OK) {
+            insert_count++;
+        }
+    }
+
+    EXPECT_GT(insert_count, 0);
+    EXPECT_NE(err, utils::OK);
+
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
+    EXPECT_EQ(header->get_num_records(), insert_count);
+}
+
 } // namespace wf::storage
 
 int main(int argc, char **argv)
