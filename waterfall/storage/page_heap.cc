@@ -7,6 +7,7 @@
 // @github https://github.com/Apprentice-Geo
 //
 #include "page_heap.h"
+#include "record.h"
 
 namespace wf::storage {
 
@@ -38,6 +39,12 @@ error_info heap_page::remove_record(unsigned short slot_index)
     page_slots slots(page_);
     page_offset_t record_offset = slots.get_slot(slot_index);
     if (record_offset == 0) return utils::system_errors::system_EINVAL;
+
+    physical_record record;
+    error_info err = record.attach_record(page_ + record_offset);
+    if (err != utils::OK) return err;
+    if (record.is_tomstone()) return utils::system_errors::system_EINVAL;
+
     return mark_record_tomstone(record_offset);
 }
 
