@@ -89,6 +89,7 @@ class page_slots
 
     error_info append_slot(page_offset_t record);
     error_info insert_slot(unsigned short index, page_offset_t record);
+    error_info remove_slot(unsigned short index);
 };
 
 class page_base

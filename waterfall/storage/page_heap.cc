@@ -45,7 +45,14 @@ error_info heap_page::remove_record(unsigned short slot_index)
     if (err != utils::OK) return err;
     if (record.is_tomstone()) return utils::system_errors::system_EINVAL;
 
-    return mark_record_tomstone(record_offset);
+    err = mark_record_tomstone(record_offset);
+    if (err != utils::OK) return err;
+
+    err = slots.remove_slot(slot_index);
+    if (err != utils::OK) return err;
+
+    header()->set_crc32(compute_checksum());
+    return utils::OK;
 }
 
 page_offset_t heap_page::get_record(unsigned short slot_index) const

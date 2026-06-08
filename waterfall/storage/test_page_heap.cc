@@ -79,9 +79,17 @@ TEST_F(HeapPageTest, RemoveMarksRecordTombstone)
     ASSERT_NE(record_offset, 0);
     EXPECT_EQ(page.remove_record(0), utils::OK);
 
+    // Slot is removed, so get_record(0) now returns 0
+    EXPECT_EQ(page.get_record(0), 0);
+
+    // The record data is still tombstoned in the page
     physical_record record;
     EXPECT_EQ(record.attach_record(page_buffer_ + record_offset), utils::OK);
     EXPECT_TRUE(record.is_tomstone());
+
+    // num_records should decrease
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
+    EXPECT_EQ(header->get_num_records(), 0);
 }
 
 TEST_F(HeapPageTest, InvalidSlotIndex)
@@ -117,6 +125,7 @@ TEST_F(HeapPageTest, RemoveAlreadyRemovedRecord)
     EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
 
     EXPECT_EQ(page.remove_record(0), utils::OK);
+    // Slot is removed, num_records is 0, so slot index 0 is now invalid
     EXPECT_NE(page.remove_record(0), utils::OK);
 }
 
@@ -154,15 +163,20 @@ TEST_F(HeapPageTest, MultipleInsertAndRemove)
     page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
     EXPECT_EQ(header->get_num_records(), 3);
 
+    // Save offset of slot 1 before removal
+    page_offset_t offset1 = page.get_record(1);
     EXPECT_EQ(page.remove_record(1), utils::OK);
+    EXPECT_EQ(header->get_num_records(), 2);
 
+    // The removed record is tombstoned
     physical_record record;
-    page_offset_t offset = page.get_record(1);
-    EXPECT_EQ(record.attach_record(page_buffer_ + offset), utils::OK);
+    EXPECT_EQ(record.attach_record(page_buffer_ + offset1), utils::OK);
     EXPECT_TRUE(record.is_tomstone());
 
-    EXPECT_EQ(page.get_record(0), page.get_record(0));
-    EXPECT_EQ(page.get_record(2), page.get_record(2));
+    // Remaining records shift: slot 0 is k1, slot 1 is now k3
+    EXPECT_NE(page.get_record(0), 0);
+    EXPECT_NE(page.get_record(1), 0);
+    EXPECT_EQ(page.get_record(2), 0); // No slot at index 2
 }
 
 TEST_F(HeapPageTest, InsertUntilPageFull)
