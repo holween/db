@@ -97,6 +97,26 @@ error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
     return utils::OK;
 }
 
+error_info page_slots::remove_slot(unsigned short index)
+{
+    page_header_t *header = reinterpret_cast<page_header_t *>(page_);
+    unsigned short num_records = header->get_num_records();
+    if (index >= num_records)
+        return utils::system_errors::system_EINVAL;
+
+    page_offset_t *begin = slots_begin();
+    // Shift slots before the removed one one position towards page end,
+    // then decrement num_records so slots_begin() moves accordingly.
+    ::memmove(
+        begin + 1,
+        begin,
+        static_cast<size_t>(index) * sizeof(page_offset_t));
+
+    header->set_num_records(num_records - 1);
+    header->set_free_size(header->get_free_size() + sizeof(page_offset_t));
+    return utils::OK;
+}
+
 page_header_t *page_base::header() const
 {
     return reinterpret_cast<page_header_t *>(page_);

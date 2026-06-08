@@ -21,8 +21,9 @@
 Heap 页面当前采用插入顺序组织 slot。记录数据本体由公共层写入页内空闲空间，
 slot 数组中的每个元素保存对应记录的页内偏移量。
 
-删除只设置 \texttt{physical\_record} 的 tombstone 标记，不压缩记录区，
-不回收 slot，也不减少 \texttt{num\_records}。
+删除时会设置 \texttt{physical\_record} 的 tombstone 标记，同时从 slot 数组中移除该 slot，
+\texttt{num\_records} 相应减少。移除 slot 后，后续 slot 的索引会向前移动填补空位。
+记录数据本体仍留在页内（tombstone 标记），不压缩记录区，不回收记录占用的空间。
 
 \subsection{边界检查}
 
@@ -38,8 +39,11 @@ slot 数组中的每个元素保存对应记录的页内偏移量。
 \begin{itemize}
   \item \texttt{free\_space} 指向下一个记录写入位置。
   \item \texttt{free\_size} 表示剩余可用空间（包含 slot 占用）。
-  \item \texttt{num\_records} 表示记录数（包含已删除记录）。
+  \item \texttt{num\_records} 表示当前有效记录数（已删除记录的 slot 被移除，不计入）。
 \end{itemize}
+
+删除记录后，slot 占用的空间被回收，\texttt{free\_size} 增加 \texttt{sizeof(page\_offset\_t)}，
+\texttt{num\_records} 减少。记录数据本体占用的空间不回收，\texttt{free\_space} 不变。
 
 \subsection{测试覆盖}
 
@@ -48,19 +52,19 @@ slot 数组中的每个元素保存对应记录的页内偏移量。
 \begin{itemize}
   \item \texttt{Initialize}：页面初始化，验证类型位和初始状态。
   \item \texttt{KeepsSlotsInInsertionOrder}：验证 slot 按插入顺序排列。
-  \item \texttt{RemoveMarksRecordTombstone}：验证删除标记 tombstone。
+  \item \texttt{RemoveMarksRecordTombstone}：验证删除标记 tombstone，slot 被移除，num\_records 减少。
   \item \texttt{InvalidSlotIndex}：验证无效 slot 索引返回 0。
   \item \texttt{RemoveInvalidSlot}：验证删除无效 slot 返回错误。
   \item \texttt{RemoveAlreadyRemovedRecord}：验证重复删除返回错误。
   \item \texttt{FreeSpaceConsistency}：验证空间一致性维护。
-  \item \texttt{MultipleInsertAndRemove}：验证混合插入删除操作。
+  \item \texttt{MultipleInsertAndRemove}：验证混合插入删除操作，删除后 slot 索引前移。
   \item \texttt{InsertUntilPageFull}：验证空间不足时返回错误。
 \end{itemize}
 
 \subsection{本轮开发边界}
 
 本轮 heap 页面已完成单页内按插入顺序组织记录，包括：
-slot 下标定位、删除 tombstone 语义、空间不足返回值和对应测试。
+slot 下标定位、删除 tombstone 语义与 slot 移除、空间不足返回值和对应测试。
 
-外部 \texttt{record\_id} 结构、slot 复用、页内碎片整理、跨页 overflow 记录和
+外部 \texttt{record\_id} 结构、页内碎片整理（回收 tombstone 记录空间）、跨页 overflow 记录和
 buffer manager 对接不属于本轮 heap 页面交付目标。
