@@ -51,14 +51,16 @@ page_offset_t *page_slots::slots_begin()
 
 const page_offset_t *page_slots::slots_begin() const
 {
-    const page_header_t *header = reinterpret_cast<const page_header_t *>(page_);
+    const page_header_t *header =
+        reinterpret_cast<const page_header_t *>(page_);
     return reinterpret_cast<const page_offset_t *>(page_ + kPageSize) -
            header->get_num_records();
 }
 
 page_offset_t page_slots::get_slot(unsigned short index) const
 {
-    const page_header_t *header = reinterpret_cast<const page_header_t *>(page_);
+    const page_header_t *header =
+        reinterpret_cast<const page_header_t *>(page_);
     if (index >= header->get_num_records()) return 0;
     return slots_begin()[index];
 }
@@ -73,8 +75,7 @@ error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
 {
     page_header_t *header = reinterpret_cast<page_header_t *>(page_);
     unsigned short num_records = header->get_num_records();
-    if (index > num_records)
-        return utils::system_errors::system_EINVAL;
+    if (index > num_records) return utils::system_errors::system_EINVAL;
 
     page_offset_t *begin = slots_begin();
     size_t slot_begin_offset =
@@ -85,9 +86,7 @@ error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
         return utils::system_errors::system_ENOSPC;
     page_offset_t *new_begin = begin - 1;
     ::memmove(
-        new_begin,
-        begin,
-        static_cast<size_t>(index) * sizeof(page_offset_t));
+        new_begin, begin, static_cast<size_t>(index) * sizeof(page_offset_t));
     ::memmove(
         new_begin + index + 1,
         begin + index,
@@ -101,16 +100,13 @@ error_info page_slots::remove_slot(unsigned short index)
 {
     page_header_t *header = reinterpret_cast<page_header_t *>(page_);
     unsigned short num_records = header->get_num_records();
-    if (index >= num_records)
-        return utils::system_errors::system_EINVAL;
+    if (index >= num_records) return utils::system_errors::system_EINVAL;
 
     page_offset_t *begin = slots_begin();
     // Shift slots before the removed one one position towards page end,
     // then decrement num_records so slots_begin() moves accordingly.
     ::memmove(
-        begin + 1,
-        begin,
-        static_cast<size_t>(index) * sizeof(page_offset_t));
+        begin + 1, begin, static_cast<size_t>(index) * sizeof(page_offset_t));
 
     header->set_num_records(num_records - 1);
     header->set_free_size(header->get_free_size() + sizeof(page_offset_t));

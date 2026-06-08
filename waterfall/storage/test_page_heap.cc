@@ -15,10 +15,8 @@ namespace wf::storage {
 
 namespace {
 
-logical_tuple make_tuple(
-    wf::utils::object_arena &arena,
-    const char *key,
-    const char *value)
+logical_tuple
+make_tuple(wf::utils::object_arena &arena, const char *key, const char *value)
 {
     logical_tuple tuple{
         wf::utils::arena_allocator<wf::utils::char_slice>(&arena)};
@@ -194,9 +192,7 @@ TEST_F(HeapPageTest, InsertUntilPageFull)
     error_info err = utils::OK;
     while (err == utils::OK) {
         err = page.insert_record(0, make_tuple(arena, "key", large_value));
-        if (err == utils::OK) {
-            insert_count++;
-        }
+        if (err == utils::OK) { insert_count++; }
     }
 
     EXPECT_GT(insert_count, 0);
