@@ -14,10 +14,10 @@
   \item \texttt{insert\_record(header, tuple)}：以 tuple 第一个字段作为 key 插入记录。
   \item \texttt{find\_record(key)}：按 key 查找未删除记录，返回页内记录偏移量；未找到返回 0。
   \item \texttt{remove\_record(key)}：按 key 查找记录并设置 tombstone，不回收 slot。
-  \item \texttt{update\_record(tuple)}：按 tuple 第一个字段定位旧记录，先 tombstone 旧记录，再插入新记录。
+  \item \texttt{update\_record(tuple)}：按 tuple 第一个字段定位旧记录，写入新记录并 tombstone 旧记录。
 \end{itemize}
 
-\subsection{行为约定}
+\subsection{组织方式与行为约定}
 
 Clustered 页面当前采用页面内有序 slot 组织：记录数据本体按页面空闲空间顺序写入，
 slot 数组按 key 升序排列。key 取自 \texttt{logical\_tuple} 的第一个字段，
@@ -26,10 +26,279 @@ slot 数组按 key 升序排列。key 取自 \texttt{logical\_tuple} 的第一�
 当前实现不允许重复 key。删除只设置 \texttt{physical\_record} 的 tombstone 标记，
 \texttt{num\_records} 和 slot 数组不收缩。
 
+\subsection{内部辅助流程}
+
+Clustered 页面为了保持 slot 有序，内部有四个关键辅助流程：
+
+\begin{itemize}
+  \item \texttt{parse\_record\_key(payload, length, key)}：从 record payload 的 LEB128 编码中解析第一个字段，作为 clustered key。
+  \item \texttt{compare\_record\_key(page, offset, key)}：解析指定记录的 key，并与目标 key 比较。
+  \item \texttt{lower\_bound\_slot(page, key)}：在有序 slot 数组上二分查找第一个 \texttt{record\_key >= key} 的 slot 下标。
+  \item \texttt{find\_record\_by\_key(page, key)}：从 \texttt{lower\_bound\_slot()} 给出的起点向后扫描同 key slot，返回第一个非 tombstone 记录。
+\end{itemize}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+parse_record_key(payload, payload_length, key):
+    if payload is null or payload_length == 0:
+        return kErrorNullPayload
+
+    total_fields_size = decode_uleb128(payload)
+    p = payload + encoded_size(total_fields_size)
+    first_field_size = total_fields_size
+
+    while metadata is still inside payload:
+        offset = decode_uleb128(p)
+        advance p
+        if offset == 0:
+            break
+        first_field_size = offset
+
+    if metadata_size + total_fields_size > payload_length:
+        return kErrorPayloadLengthNotEnough
+    if first_field_size > total_fields_size:
+        return EINVAL
+
+    key = slice(p, first_field_size)
+    return OK
+
+lower_bound_slot(page, key):
+    left = 0
+    right = header.num_records
+    while left < right:
+        mid = left + (right - left) / 2
+        if slot[mid].record_key < key:
+            left = mid + 1
+        else:
+            right = mid
+    return left
+
+find_record_by_key(page, key):
+    i = lower_bound_slot(page, key)
+    while i < header.num_records:
+        cmp = compare_record_key(slot[i], key)
+        if cmp != 0:
+            break
+        if slot[i].record is not tombstone:
+            return slot[i].record_offset
+        i = i + 1
+    return 0
+\end{lstlisting}
+
+\subsection{功能与调用顺序}
+
+\subsubsection{\texttt{initialize\_page()}}
+
+功能：初始化页面公共头部，设置 clustered page 类型位，并刷新页面 checksum。
+
+调用顺序：
+
+\begin{enumerate}
+  \item 调用 \texttt{page\_base::initialize\_page()} 清零页面并 placement-new 构造 \texttt{page\_header\_t}。
+  \item 调用 \texttt{header()->set\_clustered\_page()} 设置 clustered page 类型位。
+  \item 调用 \texttt{compute\_checksum()} 计算页面校验值。
+  \item 调用 \texttt{header()->set\_crc32()} 保存校验值。
+\end{enumerate}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+initialize_page():
+    page_base.initialize_page()
+    header.set_clustered_page()
+    header.crc32 = compute_checksum()
+\end{lstlisting}
+
+\subsubsection{\texttt{insert\_record(record\_header, tuple)}}
+
+功能：以 \texttt{tuple[0]} 为 key 插入记录。物理记录写入记录区，
+slot 插入到 key 的有序位置。若 tuple 为空返回 \texttt{EINVAL}；
+若存在同 key 的未删除记录返回 \texttt{EEXIST}；若空间不足返回 \texttt{ENOSPC}。
+
+调用顺序：
+
+\begin{enumerate}
+  \item 检查 \texttt{tuple.empty()}，为空则返回 \texttt{EINVAL}。
+  \item 调用 \texttt{find\_record(tuple[0])} 检查是否已有同 key 的未删除记录。
+  \item 调用公共层 \texttt{write\_record(record\_header, tuple, record\_offset)} 写入物理记录。
+  \item 调用 \texttt{parse\_record\_key(page\_, record\_offset, key)} 从新记录中解析 key。
+  \item 调用 \texttt{lower\_bound\_slot(page\_, key)} 找到新 slot 应插入的位置。
+  \item 调用 \texttt{page\_slots::insert\_slot(index, record\_offset)} 插入 slot。
+  \item 调用 \texttt{compute\_checksum()} 并更新 \texttt{crc32}。
+\end{enumerate}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+insert_record(record_header, tuple):
+    if tuple is empty:
+        return EINVAL
+
+    if find_record(tuple[0]) != 0:
+        return EEXIST
+
+    err = write_record(record_header, tuple, record_offset)
+    if err != OK:
+        return err
+
+    err = parse_record_key(page, record_offset, key)
+    if err != OK:
+        return err
+
+    index = lower_bound_slot(page, key)
+    err = slots.insert_slot(index, record_offset)
+    if err != OK:
+        return err
+
+    header.crc32 = compute_checksum()
+    return OK
+\end{lstlisting}
+
+\subsubsection{\texttt{find\_record(key)}}
+
+功能：按 key 查找未删除记录。查找使用 slot 有序性先二分定位，再顺序跳过同 key 的 tombstone 记录。
+找到时返回页内记录偏移量，未找到返回 0。
+
+调用顺序：
+
+\begin{enumerate}
+  \item 调用 \texttt{find\_record\_by\_key(page\_, key)}。
+  \item \texttt{find\_record\_by\_key()} 调用 \texttt{lower\_bound\_slot(page\_, key)} 找到第一个候选 slot。
+  \item 从候选 slot 开始向后扫描，只要记录 key 仍等于目标 key，就检查 tombstone 状态。
+  \item 返回第一个非 tombstone 记录偏移量；遇到不同 key 或扫描结束则返回 0。
+\end{enumerate}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+find_record(key):
+    return find_record_by_key(page, key)
+\end{lstlisting}
+
+\subsubsection{\texttt{remove\_record(key)}}
+
+功能：按 key 删除记录。删除不移除 slot，也不压缩记录区，只给物理记录设置
+\texttt{kRecordHeaderTomstone} 标记。若 key 不存在，函数直接返回，不修改页面。
+
+调用顺序：
+
+\begin{enumerate}
+  \item 调用 \texttt{find\_record(key)} 定位未删除记录。
+  \item 若返回 0，说明记录不存在，直接返回。
+  \item 调用公共层 \texttt{mark\_record\_tomstone(record\_offset)} 设置 tombstone。
+\end{enumerate}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+remove_record(key):
+    record_offset = find_record(key)
+    if record_offset == 0:
+        return
+
+    mark_record_tomstone(record_offset)
+\end{lstlisting}
+
+\subsubsection{\texttt{update\_record(tuple)}}
+
+功能：以 \texttt{tuple[0]} 为 key 更新记录。当前实现不原地覆盖旧记录，
+而是写入一条新物理记录、插入新 slot，再将旧记录 tombstone。若 tuple 为空返回
+\texttt{EINVAL}；若 key 不存在返回 \texttt{ENOENT}；若新记录写入或 slot 插入空间不足返回
+\texttt{ENOSPC}。
+
+调用顺序：
+
+\begin{enumerate}
+  \item 检查 \texttt{tuple.empty()}，为空则返回 \texttt{EINVAL}。
+  \item 调用 \texttt{find\_record(tuple[0])} 查找旧记录。
+  \item 若旧记录不存在，返回 \texttt{ENOENT}。
+  \item 调用 \texttt{physical\_record::attach\_record()} 绑定旧记录。
+  \item 读取旧记录 header，并清除 tombstone 位，作为新记录 header。
+  \item 调用公共层 \texttt{write\_record(record\_header, tuple, new\_record\_offset)} 写入新记录。
+  \item 调用 \texttt{parse\_record\_key(page\_, new\_record\_offset, key)} 解析新记录 key。
+  \item 调用 \texttt{lower\_bound\_slot(page\_, key)} 找到新 slot 位置。
+  \item 调用 \texttt{page\_slots::insert\_slot(index, new\_record\_offset)} 插入新 slot。
+  \item 调用 \texttt{mark\_record\_tomstone(old\_record\_offset)} 标记旧记录删除。
+  \item 调用 \texttt{compute\_checksum()} 并更新 \texttt{crc32}。
+\end{enumerate}
+
+伪代码如下：
+
+\begin{lstlisting}[language=C++]
+update_record(tuple):
+    if tuple is empty:
+        return EINVAL
+
+    old_offset = find_record(tuple[0])
+    if old_offset == 0:
+        return ENOENT
+
+    old_record.attach(page + old_offset)
+    record_header = old_record.header without tombstone bit
+
+    err = write_record(record_header, tuple, new_offset)
+    if err != OK:
+        return err
+
+    err = parse_record_key(page, new_offset, key)
+    if err != OK:
+        return err
+
+    index = lower_bound_slot(page, key)
+    err = slots.insert_slot(index, new_offset)
+    if err != OK:
+        return err
+
+    err = mark_record_tomstone(old_offset)
+    if err != OK:
+        return err
+
+    header.crc32 = compute_checksum()
+    return OK
+\end{lstlisting}
+
+\subsection{空间管理}
+
+Clustered 页面插入和更新都会调用 \texttt{write\_record()} 写入新物理记录。
+该公共流程会根据 \texttt{kRecordAlignment} 对齐记录偏移量，检查剩余空间是否足够容纳
+padding、物理记录和一个 slot；成功后更新 \texttt{free\_space} 和 \texttt{free\_size}。
+
+删除只设置 tombstone，不移除 slot，因此：
+
+\begin{itemize}
+  \item \texttt{num\_records} 不减少。
+  \item \texttt{free\_space} 不回退。
+  \item \texttt{free\_size} 不增加。
+  \item 同 key 后续重新插入时，会新增一条 live 记录和一个新 slot。
+\end{itemize}
+
+\subsection{测试覆盖}
+
+当前 \texttt{waterfall/storage/test\_page\_clustered.cc} 按以下顺序覆盖 clustered 页面行为：
+
+\begin{itemize}
+  \item \texttt{Initialize}：初始化页面，验证 clustered 类型位、非 heap 类型位、初始记录数、初始 \texttt{free\_space} 和 checksum。
+  \item \texttt{InsertKeepsSlotsOrderedByKey}：按 \texttt{k2, k1, k3} 乱序插入，验证 slot 按 key 升序排列，并解码记录确认 key/value 内容正确。
+  \item \texttt{RejectsDuplicateKey}：插入已有 live key，验证返回 \texttt{EEXIST}。
+  \item \texttt{RejectsEmptyTuple}：插入空 tuple，验证返回 \texttt{EINVAL}，且页面记录数保持 0。
+  \item \texttt{RejectsEmptyFirstField}：插入首字段为空的 tuple，验证插入失败，且页面记录数保持 0。
+  \item \texttt{FindMissingRecordReturnsZero}：在空页和已有 \texttt{k1, k3} 的页面上查找不存在 key，验证都返回 0。
+  \item \texttt{RemoveMarksRecordTombstone}：删除 \texttt{k1}，验证 \texttt{k1} 查找不到、\texttt{k2} 仍可查、旧记录被标记 tombstone，slot 数量不减少并刷新 checksum。
+  \item \texttt{RemoveMissingRecordIsNoop}：删除不存在 key，验证 \texttt{num\_records}、\texttt{free\_space} 和 checksum 都不变。
+  \item \texttt{InsertSameKeyAfterRemoveUsesNewLiveRecord}：删除 \texttt{k1} 后重新插入同 key，验证旧记录 tombstone，新记录成为可查 live 记录，slot 数量变为 2。
+  \item \texttt{UpdateRecordWritesNewLiveVersionAndTombstonesOld}：更新 \texttt{k1} 的 value，验证新记录可查、旧记录 tombstone、slot 数量增加并刷新 checksum。
+  \item \texttt{UpdateRecordPreservesRecordHeaderFlags}：用 \texttt{kRecordHeaderBtree} 插入后更新，验证新记录保留 btree 标记且不是 tombstone。
+  \item \texttt{UpdateMissingRecordReturnsNoEntry}：更新不存在 key，验证返回 \texttt{ENOENT}。
+  \item \texttt{UpdateRejectsEmptyTuple}：更新空 tuple，验证返回 \texttt{EINVAL}。
+  \item \texttt{FreeSpaceConsistency}：插入一条记录后，验证 \texttt{free\_size} 减少、\texttt{free\_space} 增加、\texttt{num\_records} 为 1。
+  \item \texttt{InsertUntilPageFull}：持续插入唯一 key 的大记录直到页面空间不足，验证最终返回 \texttt{ENOSPC}，记录数等于成功插入数。
+\end{itemize}
+
 \subsection{本轮开发边界}
 
-本轮 clustered 页面只负责单页内的 key 有序 slot 组织。当前还需要继续稳定
-key 提取、重复 key 处理、删除 tombstone 语义、空间不足返回值和对应测试。
+本轮 clustered 页面负责单页内的 key 有序 slot 组织，并已经覆盖
+key 提取、重复 key 处理、删除 tombstone 语义、更新写新记录、空间不足返回值和对应测试。
 
 btree 页面分裂、父子节点维护、跨页 overflow 记录、MVCC/version 链和
 buffer manager 对接不属于本轮 clustered 页面交付目标。
