@@ -9,10 +9,8 @@ namespace wf::storage {
 
 namespace {
 
-logical_tuple make_tuple(
-    wf::utils::object_arena &arena,
-    const char *key,
-    const char *value)
+logical_tuple
+make_tuple(wf::utils::object_arena &arena, const char *key, const char *value)
 {
     logical_tuple tuple{
         wf::utils::arena_allocator<wf::utils::char_slice>(&arena)};
@@ -140,9 +138,7 @@ TEST_F(ClusteredPageTest, RejectsEmptyFirstField)
     page.initialize_page();
 
     wf::utils::object_arena arena;
-    EXPECT_NE(
-        page.insert_record(0, make_tuple(arena, "", "value")),
-        utils::OK);
+    EXPECT_NE(page.insert_record(0, make_tuple(arena, "", "value")), utils::OK);
 
     page_header_t *header = reinterpret_cast<page_header_t *>(page_buffer_);
     EXPECT_EQ(header->get_num_records(), 0);
@@ -172,7 +168,8 @@ TEST_F(ClusteredPageTest, RemoveMarksRecordTombstone)
     EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k1", "v1")), utils::OK);
     EXPECT_EQ(page.insert_record(0, make_tuple(arena, "k2", "v2")), utils::OK);
 
-    page_offset_t removed_offset = page.find_record(wf::utils::char_slice("k1"));
+    page_offset_t removed_offset =
+        page.find_record(wf::utils::char_slice("k1"));
     ASSERT_NE(removed_offset, 0);
     page.remove_record(wf::utils::char_slice("k1"));
 
@@ -258,8 +255,7 @@ TEST_F(ClusteredPageTest, UpdateRecordPreservesRecordHeaderFlags)
 
     wf::utils::object_arena arena;
     EXPECT_EQ(
-        page.insert_record(
-            kRecordHeaderBtree, make_tuple(arena, "k1", "old")),
+        page.insert_record(kRecordHeaderBtree, make_tuple(arena, "k1", "old")),
         utils::OK);
 
     EXPECT_EQ(page.update_record(make_tuple(arena, "k1", "new")), utils::OK);
