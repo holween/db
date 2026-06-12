@@ -11,9 +11,10 @@ INCLUDE := $(SOURCE_DIR)
 override SUBDIRS :=
 
 STATIC_LIBS := libstorage.a
-PROGRAMS := test_tuple test_record test_page_clustered test_page_heap
+PROGRAMS := test_tuple test_record test_page_clustered test_page_heap test_segment
 
-libstorage.a_SOURCES := error.cc record.cc page_common.cc page_clustered.cc page_heap.cc
+libstorage.a_SOURCES := error.cc record.cc page_common.cc page_clustered.cc page_heap.cc \
+    segment.cc
 
 test_tuple_SOURCES := test_tuple.cc
 test_tuple_LOCAL_LIBS := -lutils
@@ -28,5 +29,9 @@ test_page_clustered_SYSTEM_LIBS := -lcrc32c
 test_page_heap_SOURCES := test_page_heap.cc
 test_page_heap_LOCAL_LIBS := -lstorage -lutils
 test_page_heap_SYSTEM_LIBS := -lcrc32c
+
+test_segment_SOURCES := test_segment.cc
+test_segment_LOCAL_LIBS := -lstorage -lutils
+test_segment_SYSTEM_LIBS := -lroaring
 
 include $(SOURCE_DIR)/rules/program.mk
