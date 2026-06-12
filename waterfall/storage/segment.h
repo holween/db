@@ -8,9 +8,12 @@
 //
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 #include <roaring/roaring.h>
-#include <waterfall/utils/slice.h>
 #include <waterfall/utils/arena.h>
+#include <waterfall/utils/slice.h>
 #include "error.h"
 #include "page.h"
 
@@ -21,44 +24,49 @@ class segment_bitmap
 {
   private:
     roaring_bitmap_t *bitmap_; // 页面位图
+    void reset(roaring_bitmap_t *bitmap);
 
   public:
-#if 0
-    // 序列化到record
-    error_info serialize_to_record(record_payload &record)
-    {
+    segment_bitmap();
+    ~segment_bitmap();
 
-    }
+    segment_bitmap(const segment_bitmap &other);
+    segment_bitmap &operator=(const segment_bitmap &other);
+    segment_bitmap(segment_bitmap &&other) noexcept;
+    segment_bitmap &operator=(segment_bitmap &&other) noexcept;
 
-    // 从record反序列化
-    error_info deserialize_from_record(const record_payload &record)
-    {
-        if (bitmap_ != nullptr) { roaring_bitmap_free(bitmap_); }
-
-        // 从record读取数据
-        const char *data = record.get_data();
-        size_t size = record.get_length();
-
-        if (data == nullptr || size == 0) {
-            bitmap_ = roaring_bitmap_create();
-            return utils::OK;
-        }
-
-        // 反序列化
-        bitmap_ = roaring_bitmap_deserialize(data);
-        if (bitmap_ == nullptr) { return kErrorDeserializationFailed; }
-
-        return utils::OK;
-    }
-#endif
-    // clang-format off
-    void add_page(page_id_t page_id) { ::roaring_bitmap_add(bitmap_, page_id); }
-    void del_page(page_id_t page_id) { ::roaring_bitmap_remove(bitmap_, page_id); }
-    // clang-format on
+    void add_page(page_id_t page_id);
+    void del_page(page_id_t page_id);
+    bool contains(page_id_t page_id) const;
+    size_t count() const;
+    bool empty() const;
+    std::vector<page_id_t> pages() const;
 
     utils::char_slice
     serialize_to_slice(error_info &error, utils::object_arena &arena);
     error_info deserialize_from_slice(const utils::char_slice &slice);
+};
+
+struct superblock_entry
+{
+    bool valid = false;
+    uint64_t version = 0;
+    utils::char_slice payload;
+};
+
+class superblock
+{
+  private:
+    superblock_entry entries_[2];
+
+    size_t current_index() const;
+
+  public:
+    const superblock_entry *current() const;
+    const superblock_entry *standby() const;
+    error_info
+    update(const utils::char_slice &payload, utils::object_arena &arena);
+    const utils::char_slice &payload() const;
 };
 
 } // namespace wf::storage

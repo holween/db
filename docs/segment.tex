@@ -1,26 +1,77 @@
 \section{Segment}
 
 本页文档对应 \texttt{waterfall/storage/segment.h} 和
-\texttt{waterfall/storage/segment.cc}。当前段实现仍处于接口整理阶段，
-主要已有内容是基于 Roaring Bitmap 的页面成员集合。
+\texttt{waterfall/storage/segment.cc}。当前段实现包含基于 Roaring Bitmap
+的页面成员集合，以及一个不绑定文件 I/O 的内存态 superblock 双缓冲结构。
 
 \subsection{当前接口}
 
-\texttt{segment\_bitmap} 当前提供以下能力：
+\texttt{segment\_bitmap} 管理段内页面 ID 集合，当前提供以下能力：
 
 \begin{itemize}
   \item \texttt{add\_page(page\_id)}：把页面加入段成员集合。
   \item \texttt{del\_page(page\_id)}：把页面从段成员集合中移除。
+  \item \texttt{contains(page\_id)}：查询页面是否属于当前段。
+  \item \texttt{count()} 和 \texttt{empty()}：查询成员数量和空集合状态。
+  \item \texttt{pages()}：按升序导出当前段的页面 ID 列表。
   \item \texttt{serialize\_to\_slice(error, arena)}：把 bitmap 序列化到 arena 分配的 slice。
-  \item \texttt{deserialize\_from\_slice(slice)}：预留反序列化接口。
+  \item \texttt{deserialize\_from\_slice(slice)}：从 slice 恢复 bitmap。
 \end{itemize}
+
+\texttt{segment\_bitmap} 支持构造、析构、拷贝和移动。移动后的源对象保持可析构、
+可继续使用的空 bitmap 状态。序列化成功时返回值的内存由传入的
+\texttt{object\_arena} 持有，并把 \texttt{error} 设置为 \texttt{utils::OK}。
+空 slice 在反序列化时表示空段；无效 slice 返回
+\texttt{kErrorDeserializationFailed}，且不替换对象中原有的 bitmap。
+
+\subsection{Superblock 双缓冲}
+
+\texttt{superblock} 是当前阶段的轻量内存结构，不负责页面格式、文件写入、
+校验或完整恢复协议。它包含两个 \texttt{superblock\_entry} 副本，每个副本包含：
+
+\begin{itemize}
+  \item \texttt{valid}：副本是否有效。
+  \item \texttt{version}：副本版本号。
+  \item \texttt{payload}：opaque bytes，通常用于保存序列化后的段元数据。
+\end{itemize}
+
+读取时，两个副本都有效则选择版本号更大的副本；只有一个有效则选择该副本；
+两个都无效时视为空元数据，\texttt{current()} 返回空指针，
+\texttt{payload()} 返回空 slice。
+
+更新时，\texttt{update(payload, arena)} 写入当前非活动副本，版本号设置为当前版本
+加一；payload 会复制到 arena 中。写入完成后再把目标副本标记为 valid，
+因此后续读取会把它视为新的 current。
 
 \subsection{当前依赖}
 
 段模块依赖页面公共接口中的 \texttt{page\_id\_t}。它不应依赖
 \texttt{heap\_page} 或 \texttt{clustered\_page} 的具体实现。
 
-\subsection{未完成项}
+\subsection{测试覆盖}
 
-当前还需要补齐 \texttt{segment\_bitmap} 的生命周期管理、contains 查询、
-成员数量查询、反序列化失败语义，以及 superblock 双缓冲结构和主备版本选择规则。
+当前 \texttt{waterfall/storage/test\_segment.cc} 按以下顺序覆盖段行为：
+
+\begin{itemize}
+  \item \texttt{DefaultConstructedBitmapIsEmpty}：默认构造 \texttt{segment\_bitmap}，验证为空、数量为 0、不包含任意页面，导出的页面列表为空。
+  \item \texttt{AddDeleteAndMembership}：验证添加页面、重复添加、删除页面、删除不存在页面、成员查询、数量统计和升序导出页面列表。
+  \item \texttt{CopyIsIndependent}：验证拷贝构造和拷贝赋值后，源 bitmap 与目标 bitmap 独立修改，互不影响。
+  \item \texttt{MoveTransfersDataAndLeavesSourceSafe}：验证移动构造和移动赋值会转移页面集合，同时移动后的源对象仍可继续添加页面并安全析构。
+  \item \texttt{SerializeDeserializeRoundTrip}：验证非空 bitmap 序列化到 arena slice 后，可以反序列化恢复出相同页面集合。
+  \item \texttt{EmptySegmentRoundTrips}：验证空 bitmap 序列化/反序列化结果仍为空，并验证空 slice 反序列化语义。
+  \item \texttt{InvalidDeserializationKeepsOriginalBitmap}：传入无效 slice，验证返回 \texttt{kErrorDeserializationFailed}，且原 bitmap 内容不被替换。
+  \item \texttt{StartsWithEmptyMetadata}：默认构造 \texttt{superblock}，验证没有 current 副本，payload 为空，standby 副本可用。
+  \item \texttt{UpdateCreatesCurrentVersion}：执行一次 \texttt{update()}，验证生成版本 1 的 current 副本，payload 被复制到 arena 中。
+  \item \texttt{UpdatesAlternateEntriesAndIncreaseVersion}：连续更新三次，验证两个副本交替作为 current，版本号递增，最新 payload 可读。
+  \item \texttt{SelectsNewestValidEntry}：手工构造两个 valid 副本，验证读取时选择版本号更大的副本。
+  \item \texttt{InvalidEntryIsNotSelected}：手工构造一个 valid 副本和一个更高版本的 invalid 副本，验证 invalid 副本不会被选为 current。
+\end{itemize}
+
+\subsection{本轮开发边界}
+
+本轮 segment 已完成内存态段成员集合和轻量 superblock 双缓冲，包括：
+bitmap 生命周期管理、页面成员增删查、成员导出、序列化/反序列化失败保护、
+superblock 主备选择、版本递增和 payload 复制语义，并已接入 storage 构建与测试。
+
+页面分配器、文件 I/O、superblock 页面格式、checksum、崩溃恢复协议、buffer manager 对接和
+更完整的段元数据 schema 不属于本轮 segment 交付目标。

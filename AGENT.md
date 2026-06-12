@@ -127,3 +127,12 @@ develop plan before editing code:
 
 Use the file ownership and scope rules in the develop plan to decide which files
 to edit, what tests to add, and which TODOs are out of scope.
+
+Documentation scope:
+- Treat `docs/storage.tex` as the assignment/specification document. Do not
+  update it with implementation progress, test coverage, or completion notes
+  unless the user explicitly asks to change the assignment text itself.
+- Put development records, current behavior, test coverage, and delivery
+  boundaries in the corresponding develop-record file included by
+  `docs/develop_record.tex`, such as `docs/page_clustered.tex`,
+  `docs/page_heap.tex`, or `docs/segment.tex`.

@@ -202,3 +202,20 @@
 4. 新功能具备单元测试。
 5. 实现边界没有越过其他组 TODO。
 6. 代码质量达到后续其他组可继续迭代的水平。
+
+## 10. 集成测试小轮开发计划
+
+在两种页面和段功能完成后，下一小轮只补充轻量 storage 集成测试，用于验证三块已交付能力能在同一模块内协作。该轮不实现文件 I/O、恢复协议、页面分配器或 buffer manager。
+
+建议新增 [test_storage_integration.cc](./waterfall/storage/test_storage_integration.cc)，并接入 [waterfall/storage/Makefile](./waterfall/storage/Makefile)。测试重点：
+
+1. `segment_bitmap + clustered_page`：初始化 clustered page，插入记录，将对应 `page_id_t` 加入段，验证段成员关系与 clustered page 的查找结果同时正确。
+2. `segment_bitmap + heap_page`：初始化 heap page，插入并删除记录，将对应 `page_id_t` 加入/移出段，验证段成员关系不影响 heap page 的 slot/tombstone 行为。
+3. `segment_bitmap serialize + superblock payload`：把段成员集合序列化后写入 `superblock.update()`，再从 `superblock.payload()` 反序列化，验证页面集合一致；多次 update 后应读取最新版本。
+
+验收方式：
+
+- `test_storage_integration` 接入 `PROGRAMS`，链接 `-lstorage -lutils -lroaring -lcrc32c`。
+- 在 `/home/apprentice/codes/db/build` 执行 `make -f ../Makefile` 通过。
+- storage 相关测试通过；若根 `make test` 受环境限制失败，应记录失败点，并单独运行 storage 测试说明结果。
+- 集成测试说明写入 `docs/develop_record.tex` 引入的对应开发记录文档，不写入 `docs/storage.tex` 任务书。

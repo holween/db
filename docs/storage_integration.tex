@@ -1,0 +1,29 @@
+\section{Storage Integration Test}
+
+本页文档对应 \texttt{waterfall/storage/test\_storage\_integration.cc}。
+当前集成测试只验证已交付的 storage 内存态能力可以在同一模块内协作；
+不引入文件 I/O、恢复协议、页面分配器或 buffer manager。
+
+\subsection{测试覆盖}
+
+\begin{itemize}
+  \item \texttt{SegmentBitmapTracksClusteredPageWithLookup}：
+        初始化 clustered page，插入记录，把对应 \texttt{page\_id\_t}
+        加入 \texttt{segment\_bitmap}，同时验证段成员关系和 clustered page
+        按 key 查找、解码出的记录内容正确。
+  \item \texttt{SegmentBitmapDoesNotChangeHeapSlotTombstoneFlow}：
+        初始化 heap page，插入两条记录，把页面加入段后删除第一条记录，
+        再把页面从段中移除；验证段成员关系变化不影响 heap page 的 slot 前移、
+        tombstone 标记和 \texttt{num\_records} 维护。
+  \item \texttt{SegmentSerializationStoredInSuperblockPayload}：
+        将 \texttt{segment\_bitmap} 序列化结果写入 \texttt{superblock.update()}，
+        再从 \texttt{superblock.payload()} 反序列化恢复页面集合；连续两次
+        \texttt{update()} 后验证读取到的是最新版本。
+\end{itemize}
+
+\subsection{构建接入}
+
+\texttt{test\_storage\_integration} 已接入
+\texttt{waterfall/storage/Makefile} 的 \texttt{PROGRAMS}，链接
+\texttt{-lstorage -lutils -lroaring -lcrc32c}。该测试属于 storage 模块测试，
+随 \texttt{waterfall/storage} 目录的 \texttt{make test} 一起运行。
