@@ -120,8 +120,7 @@ TEST_F(SegmentBitmapTest, SerializeDeserializeRoundTrip)
     original.add_page(65536);
 
     error_info error = kErrorNullBitmap;
-    wf::utils::char_slice slice =
-        original.serialize_to_slice(error, *arena);
+    wf::utils::char_slice slice = original.serialize_to_slice(error, *arena);
     ASSERT_EQ(error, wf::utils::OK);
     ASSERT_FALSE(slice.empty());
 
@@ -140,8 +139,7 @@ TEST_F(SegmentBitmapTest, EmptySegmentRoundTrips)
     segment_bitmap original;
 
     error_info error = kErrorNullBitmap;
-    wf::utils::char_slice slice =
-        original.serialize_to_slice(error, *arena);
+    wf::utils::char_slice slice = original.serialize_to_slice(error, *arena);
     ASSERT_EQ(error, wf::utils::OK);
 
     segment_bitmap restored;
@@ -152,8 +150,9 @@ TEST_F(SegmentBitmapTest, EmptySegmentRoundTrips)
     EXPECT_EQ(restored.count(), 0);
 
     restored.add_page(2);
-    ASSERT_EQ(restored.deserialize_from_slice(wf::utils::char_slice()),
-              wf::utils::OK);
+    ASSERT_EQ(
+        restored.deserialize_from_slice(wf::utils::char_slice()),
+        wf::utils::OK);
     EXPECT_TRUE(restored.empty());
 }
 
@@ -210,16 +209,16 @@ TEST_F(SuperblockTest, UpdatesAlternateEntriesAndIncreaseVersion)
 {
     superblock block;
 
-    ASSERT_EQ(block.update(wf::utils::char_slice("one", 3), *arena),
-              wf::utils::OK);
+    ASSERT_EQ(
+        block.update(wf::utils::char_slice("one", 3), *arena), wf::utils::OK);
     const superblock_entry *first = block.current();
 
-    ASSERT_EQ(block.update(wf::utils::char_slice("two", 3), *arena),
-              wf::utils::OK);
+    ASSERT_EQ(
+        block.update(wf::utils::char_slice("two", 3), *arena), wf::utils::OK);
     const superblock_entry *second = block.current();
 
-    ASSERT_EQ(block.update(wf::utils::char_slice("three", 5), *arena),
-              wf::utils::OK);
+    ASSERT_EQ(
+        block.update(wf::utils::char_slice("three", 5), *arena), wf::utils::OK);
     const superblock_entry *third = block.current();
 
     ASSERT_NE(first, nullptr);

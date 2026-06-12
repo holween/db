@@ -64,9 +64,8 @@ class superblock
   public:
     const superblock_entry *current() const;
     const superblock_entry *standby() const;
-    error_info update(
-        const utils::char_slice &payload,
-        utils::object_arena &arena);
+    error_info
+    update(const utils::char_slice &payload, utils::object_arena &arena);
     const utils::char_slice &payload() const;
 };
 

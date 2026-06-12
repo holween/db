@@ -110,10 +110,7 @@ TEST_F(StorageIntegrationTest, SegmentBitmapTracksClusteredPageWithLookup)
         page.find_record(wf::utils::char_slice("account:001"));
     ASSERT_NE(record_offset, 0);
     expect_tuple_at(
-        clustered_page_buffer_,
-        record_offset,
-        "account:001",
-        "alice");
+        clustered_page_buffer_, record_offset, "account:001", "alice");
     EXPECT_EQ(page.find_record(wf::utils::char_slice("missing")), 0);
 }
 
@@ -150,7 +147,8 @@ TEST_F(StorageIntegrationTest, SegmentBitmapDoesNotChangeHeapSlotTombstoneFlow)
     EXPECT_EQ(page.get_record(0), retained_offset);
     EXPECT_EQ(page.get_record(1), 0);
 
-    page_header_t *header = reinterpret_cast<page_header_t *>(heap_page_buffer_);
+    page_header_t *header =
+        reinterpret_cast<page_header_t *>(heap_page_buffer_);
     EXPECT_EQ(header->get_num_records(), 1);
 }
 
@@ -171,7 +169,8 @@ TEST_F(StorageIntegrationTest, SegmentSerializationStoredInSuperblockPayload)
     ASSERT_EQ(block.update(first_payload, arena), utils::OK);
 
     segment_bitmap restored_first;
-    ASSERT_EQ(restored_first.deserialize_from_slice(block.payload()), utils::OK);
+    ASSERT_EQ(
+        restored_first.deserialize_from_slice(block.payload()), utils::OK);
     EXPECT_EQ(restored_first.pages(), first_segment.pages());
 
     segment_bitmap latest_segment;
@@ -185,8 +184,7 @@ TEST_F(StorageIntegrationTest, SegmentSerializationStoredInSuperblockPayload)
 
     segment_bitmap restored_latest;
     ASSERT_EQ(
-        restored_latest.deserialize_from_slice(block.payload()),
-        utils::OK);
+        restored_latest.deserialize_from_slice(block.payload()), utils::OK);
     EXPECT_EQ(restored_latest.pages(), latest_segment.pages());
     EXPECT_FALSE(restored_latest.contains(3));
     EXPECT_TRUE(restored_latest.contains(34));

@@ -14,10 +14,7 @@ namespace wf::storage {
 
 namespace {
 
-roaring_bitmap_t *create_bitmap()
-{
-    return ::roaring_bitmap_create();
-}
+roaring_bitmap_t *create_bitmap() { return ::roaring_bitmap_create(); }
 
 } // namespace
 
@@ -32,17 +29,17 @@ segment_bitmap::~segment_bitmap()
 
 segment_bitmap::segment_bitmap(const segment_bitmap &other)
     : bitmap_(
-          other.bitmap_ != nullptr ? ::roaring_bitmap_copy(other.bitmap_) :
-                                     create_bitmap())
+          other.bitmap_ != nullptr ? ::roaring_bitmap_copy(other.bitmap_)
+                                   : create_bitmap())
 {}
 
 segment_bitmap &segment_bitmap::operator=(const segment_bitmap &other)
 {
     if (this == &other) { return *this; }
 
-    roaring_bitmap_t *copy =
-        other.bitmap_ != nullptr ? ::roaring_bitmap_copy(other.bitmap_) :
-                                   create_bitmap();
+    roaring_bitmap_t *copy = other.bitmap_ != nullptr
+                                 ? ::roaring_bitmap_copy(other.bitmap_)
+                                 : create_bitmap();
     if (copy == nullptr) { return *this; }
 
     reset(copy);
@@ -149,13 +146,11 @@ segment_bitmap::deserialize_from_slice(const utils::char_slice &slice)
         return kErrorDeserializationFailed;
     } else {
         size_t size = ::roaring_bitmap_portable_deserialize_size(
-            slice.data(),
-            slice.size());
+            slice.data(), slice.size());
         if (size != slice.size()) { return kErrorDeserializationFailed; }
 
         deserialized = ::roaring_bitmap_portable_deserialize_safe(
-            slice.data(),
-            slice.size());
+            slice.data(), slice.size());
     }
 
     if (deserialized == nullptr) { return kErrorDeserializationFailed; }
