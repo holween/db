@@ -1,9 +1,5 @@
 # AGENTS.md
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
-
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
-
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
@@ -60,7 +56,15 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
-## 5. Project Build And Test Commands
+## 5. Test quality
+
+**Tests must protect behavior, not implementation.**
+
+Prefer testing public APIs, user-visible outcomes, business rules, error paths, and regressions. Avoid tests for mutable text, documentation wording, styling, snapshots, internal calls, mock interactions, default preferences, temporary files, logs, caches, and incidental filesystem side effects.
+
+A test is acceptable only if breaking it usually indicates a real product or contract regression.
+
+## 6. Project Build And Test Commands
 
 **Build outside the source tree. Use the `build/` directory.**
 
@@ -100,7 +104,7 @@ cd /home/apprentice/codes/db/build
 make clean
 ```
 
-## 6. Develop guide
+## 7. Develop guide
 
 Before starting development, read the [develop plan](./page_segment_development_plan.md).
 
