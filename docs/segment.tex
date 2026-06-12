@@ -47,3 +47,31 @@
 
 段模块依赖页面公共接口中的 \texttt{page\_id\_t}。它不应依赖
 \texttt{heap\_page} 或 \texttt{clustered\_page} 的具体实现。
+
+\subsection{测试覆盖}
+
+当前 \texttt{waterfall/storage/test\_segment.cc} 按以下顺序覆盖段行为：
+
+\begin{itemize}
+  \item \texttt{DefaultConstructedBitmapIsEmpty}：默认构造 \texttt{segment\_bitmap}，验证为空、数量为 0、不包含任意页面，导出的页面列表为空。
+  \item \texttt{AddDeleteAndMembership}：验证添加页面、重复添加、删除页面、删除不存在页面、成员查询、数量统计和升序导出页面列表。
+  \item \texttt{CopyIsIndependent}：验证拷贝构造和拷贝赋值后，源 bitmap 与目标 bitmap 独立修改，互不影响。
+  \item \texttt{MoveTransfersDataAndLeavesSourceSafe}：验证移动构造和移动赋值会转移页面集合，同时移动后的源对象仍可继续添加页面并安全析构。
+  \item \texttt{SerializeDeserializeRoundTrip}：验证非空 bitmap 序列化到 arena slice 后，可以反序列化恢复出相同页面集合。
+  \item \texttt{EmptySegmentRoundTrips}：验证空 bitmap 序列化/反序列化结果仍为空，并验证空 slice 反序列化语义。
+  \item \texttt{InvalidDeserializationKeepsOriginalBitmap}：传入无效 slice，验证返回 \texttt{kErrorDeserializationFailed}，且原 bitmap 内容不被替换。
+  \item \texttt{StartsWithEmptyMetadata}：默认构造 \texttt{superblock}，验证没有 current 副本，payload 为空，standby 副本可用。
+  \item \texttt{UpdateCreatesCurrentVersion}：执行一次 \texttt{update()}，验证生成版本 1 的 current 副本，payload 被复制到 arena 中。
+  \item \texttt{UpdatesAlternateEntriesAndIncreaseVersion}：连续更新三次，验证两个副本交替作为 current，版本号递增，最新 payload 可读。
+  \item \texttt{SelectsNewestValidEntry}：手工构造两个 valid 副本，验证读取时选择版本号更大的副本。
+  \item \texttt{InvalidEntryIsNotSelected}：手工构造一个 valid 副本和一个更高版本的 invalid 副本，验证 invalid 副本不会被选为 current。
+\end{itemize}
+
+\subsection{本轮开发边界}
+
+本轮 segment 已完成内存态段成员集合和轻量 superblock 双缓冲，包括：
+bitmap 生命周期管理、页面成员增删查、成员导出、序列化/反序列化失败保护、
+superblock 主备选择、版本递增和 payload 复制语义，并已接入 storage 构建与测试。
+
+页面分配器、文件 I/O、superblock 页面格式、checksum、崩溃恢复协议、buffer manager 对接和
+更完整的段元数据 schema 不属于本轮 segment 交付目标。

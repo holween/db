@@ -101,20 +101,16 @@ heap页面是一种非聚集存储页面，记录按照插入顺序存储，slot
 
 页面用于存储记录，段用于管理多个页面，将多个同功能页面聚集成段。例如，数据段管理所有聚集页面和btree索引页面，空闲段管理所有空闲页面，版本段管理所有老版本记录页面，undo段管理所有checkpoint之后改变的页面。
 
-当前代码中的段成员集合由 \texttt{segment\_bitmap} 管理。它使用 Roaring
-Bitmap\cite{GitHubRo54:online} 保存页面 ID 集合，支持添加页面、删除页面、
-成员查询、成员数量查询、空集合判断和按升序导出页面列表。重复添加页面不会增加成员数量，
-删除不存在的页面不会影响其它成员。
+段的管理使用bitmap，每个页面对应于一个bit，bit为1表示页面在段中，bit为0表示页面不在段中。考虑到随着文件增加，这个bitmap会增长，所以采用roaring\cite{GitHubRo54:online}压缩格式保存，可以直接在fedora上安装这个包。
 
-\texttt{segment\_bitmap} 支持拷贝和移动，移动后的源对象保持可析构、可继续使用的空
-bitmap 状态。bitmap 可以序列化为 arena 持有的 slice，也可以从 slice 反序列化恢复；
-空 slice 表示空段，无效 slice 会返回反序列化失败错误，并保留原 bitmap 内容。
+段的管理信息放在superblock内，superblock是文件的第1/2个页面，用于存储文件的元数据，例如段信息、记录数目等。superblock采用双缓冲策略，即superblock有两个版本，一个是当前版本，一个是备份版本。当superblock需要更新时，先将更新写入备份版本，然后将备份版本切换为当前版本。
 
-段的管理信息最终会放在 superblock 内。当前实现先提供不绑定文件 I/O 的内存态
-\texttt{superblock} 双缓冲结构：每个副本包含有效标记、版本号和 opaque payload。
-读取时选择有效且版本号最大的副本；只有一个副本有效时选择该副本；两个副本都无效时视为空元数据。
-更新时写入当前非活动副本，版本号递增，payload 复制到 arena 中，写完后再标记为有效，
-使其成为新的当前副本。
+\subsubsection{TODO}
+
+\begin{itemize}
+    \item 实现superblock双缓冲策略
+    \item 实现段的管理操作，例如添加、删除、查询页面是否在段中等
+\end{itemize}
 
 \begin{figure}[H]
     \centering
