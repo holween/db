@@ -101,7 +101,8 @@ void expect_tombstone(unsigned char *page_buffer, page_offset_t record_offset)
 bool io_uring_available()
 {
     ::io_uring ring;
-    int ret = ::io_uring_queue_init(8, &ring, 0);
+    int ret =
+        ::io_uring_queue_init(wf::io::io_uring_service::ring_size, &ring, 0);
     if (ret != 0) return false;
     ::io_uring_queue_exit(&ring);
     return true;
