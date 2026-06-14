@@ -7,10 +7,13 @@
 // @github https://github.com/Apprentice-Geo
 //
 #include <cstring>
+#include <cstdlib>
 #include <vector>
+#include <unistd.h>
 
 #include <gtest/gtest.h>
 
+#include "buffer.h"
 #include "page_clustered.h"
 #include "page_heap.h"
 #include "record.h"
@@ -19,6 +22,23 @@
 namespace wf::storage {
 
 namespace {
+
+class temp_file
+{
+  private:
+    int fd_ = -1;
+    char path_[64] = "/tmp/wf-storage-integration-XXXXXX";
+
+  public:
+    temp_file() { fd_ = ::mkstemp(path_); }
+    ~temp_file()
+    {
+        if (fd_ >= 0) (void)::close(fd_);
+        (void)::unlink(path_);
+    }
+
+    int fd() const { return fd_; }
+};
 
 logical_tuple
 make_tuple(wf::utils::object_arena &arena, const char *key, const char *value)
@@ -190,6 +210,43 @@ TEST_F(StorageIntegrationTest, SegmentSerializationStoredInSuperblockPayload)
     EXPECT_TRUE(restored_latest.contains(34));
     ASSERT_NE(block.current(), nullptr);
     EXPECT_EQ(block.current()->version, 2);
+}
+
+TEST_F(StorageIntegrationTest, BufferBacksSegmentPageAndPersistsHeapRecord)
+{
+    temp_file file;
+    ASSERT_GE(file.fd(), 0);
+    constexpr page_id_t page_id = 31;
+
+    segment_bitmap segment;
+    segment.add_page(page_id);
+
+    {
+        buffer_manager manager(2);
+        buffer_page_guard guard;
+        ASSERT_EQ(manager.fix_page(file.fd(), page_id, guard), utils::OK);
+
+        heap_page page(guard.data());
+        page.initialize_page();
+
+        wf::utils::object_arena arena;
+        ASSERT_EQ(
+            page.insert_record(0, make_tuple(arena, "row:031", "buffered")),
+            utils::OK);
+        ASSERT_EQ(manager.mark_dirty(*guard), utils::OK);
+        guard.reset();
+        ASSERT_EQ(manager.checkpoint(), utils::OK);
+    }
+
+    buffer_manager reloaded_manager(1);
+    buffer_page_guard reloaded;
+    ASSERT_EQ(reloaded_manager.fix_page(file.fd(), page_id, reloaded), utils::OK);
+    ASSERT_TRUE(segment.contains(page_id));
+
+    heap_page restored(reloaded.data());
+    page_offset_t record_offset = restored.get_record(0);
+    ASSERT_NE(record_offset, 0);
+    expect_tuple_at(reloaded.data(), record_offset, "row:031", "buffered");
 }
 
 } // namespace wf::storage
