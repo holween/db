@@ -1,8 +1,9 @@
 \section{Storage Integration Test}
 
 本页文档对应 \texttt{waterfall/storage/test\_storage\_integration.cc}。
-当前集成测试只验证已交付的 storage 内存态能力可以在同一模块内协作；
-不引入文件 I/O、恢复协议、页面分配器或 buffer manager。
+当前集成测试验证已交付的 storage 能力可以在同一模块内协作，包括
+page、segment、superblock，以及 buffer manager 提供的同步文件页缓存。
+本轮仍不引入恢复协议或页面分配器。
 
 \subsection{测试覆盖}
 
@@ -19,6 +20,11 @@
         将 \texttt{segment\_bitmap} 序列化结果写入 \texttt{superblock.update()}，
         再从 \texttt{superblock.payload()} 反序列化恢复页面集合；连续两次
         \texttt{update()} 后验证读取到的是最新版本。
+  \item \texttt{BufferBacksSegmentPageAndPersistsHeapRecord}：
+        由 \texttt{segment\_bitmap} 记录页面 ID，使用 \texttt{buffer\_manager}
+        fix 对应文件页，在返回内存上构造 \texttt{heap\_page} 并插入记录；
+        标记 dirty 并 checkpoint 后，用新的 buffer manager 重新读入页面，
+        验证记录内容可读回。
 \end{itemize}
 
 \subsection{构建接入}
