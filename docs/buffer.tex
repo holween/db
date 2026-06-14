@@ -1,10 +1,12 @@
 \section{Buffer Manager}
 
 本页文档对应 \texttt{waterfall/storage/buffer.h} 和
-\texttt{waterfall/storage/buffer.cc}。当前 buffer manager 位于 storage
-模块内部，基于固定数量的 \texttt{kPageSize} 帧缓存文件页，并使用同步
-\texttt{pread}/\texttt{pwrite} 完成可测试的页面读写。本轮不使用 \texttt{mmap}，
-也不把异步 I/O 调度接口暴露给页面或段接口。
+\texttt{waterfall/storage/buffer.cc}。buffer manager 位于 storage
+模块内部，基于固定数量的 \texttt{kPageSize} 帧缓存文件页。文件页读写的主路径
+通过 \texttt{wf::io::io\_uring\_service} 异步提交；文件不得用 \texttt{mmap}
+打开。buffer frame 自身的页面内存使用匿名 \texttt{mmap} 分配，并在分配后
+尽力调用 \texttt{mlock} 固定；受 \texttt{RLIMIT\_MEMLOCK} 等系统限制导致固定失败时，
+frame 仍使用匿名映射内存继续工作。
 
 \subsection{当前接口}
 
@@ -12,27 +14,36 @@
 一个文件页，作为页表的哈希 key。
 
 \texttt{buffer\_frame} 表示一个物理缓存帧，持有一块 \texttt{kPageSize} 内存，
-并记录页面标识、dirty 状态、pin count、当前位置和帧级 \texttt{shared\_mutex}。
-帧内存通过 \texttt{data()} 暴露给 \texttt{heap\_page}、\texttt{clustered\_page}
-等页面对象使用。
+并记录页面标识、dirty 状态、\texttt{io\_pending} 状态、pin count、当前位置和
+帧级 \texttt{shared\_mutex}。帧内存通过 \texttt{data()} 暴露给
+\texttt{heap\_page}、\texttt{clustered\_page} 等页面对象使用。
 
 \texttt{buffer\_page\_guard} 是 RAII pin 句柄。它不可拷贝、可移动，析构或
 \texttt{reset()} 时自动调用 \texttt{buffer\_manager::unfix\_page()}。guard
 只管理 pin 生命周期，不隐式持有 frame latch。
 
+\texttt{buffer\_fix\_page\_op}、\texttt{buffer\_flush\_page\_op} 和
+\texttt{buffer\_checkpoint\_op} 继承 \texttt{wf::io::async\_task}，分别作为
+异步 fix、异步 flush 和异步 checkpoint 的 public 操作对象。完成后调用方从
+op 的 \texttt{result\_}、\texttt{guard()} 或 \texttt{flushed\_pages()} 读取结果。
+
 \texttt{buffer\_manager} 当前提供以下能力：
 
 \begin{itemize}
-  \item \texttt{buffer\_manager(capacity)}：初始化固定数量的缓存帧。
-  \item \texttt{fix\_page(fd, page\_id, guard)}：按 \texttt{<fd,page\_id>} 获取文件页；命中页表时增加 pin count，未命中时从 idle 或 LRU victim 分配帧并读入页面。
+  \item \texttt{buffer\_manager(capacity, io\_uring\_service*)}：初始化固定数量的缓存帧，并保存异步 I/O 服务指针。
+  \item \texttt{async\_fix\_page(op)}：按 \texttt{<fd,page\_id>} 获取文件页；命中页表时增加 pin count，未命中时从 idle 或 LRU victim 分配帧并通过 \texttt{io\_uring} 读入页面。
+  \item \texttt{async\_flush\_page(op)}：如果缓存页为 dirty，则通过 \texttt{io\_uring} 异步写回该页。
+  \item \texttt{async\_checkpoint(op)}：扫描 dirty 队列并异步写回；\texttt{max\_pages == 0} 表示尽量刷完。
   \item \texttt{new\_memory\_page(guard)}：分配不绑定文件页的固定内存页，供后续内存态结构使用。
   \item \texttt{mark\_dirty(frame)}：把已绑定文件页标记为 dirty，并加入 dirty 队列。
   \item \texttt{unfix\_page(frame)}：释放一次 pin；文件页 pin count 降为 0 后进入 LRU。
-  \item \texttt{flush\_page(fd, page\_id)}：如果缓存页为 dirty，则同步写回该页。
-  \item \texttt{checkpoint(max\_pages)}：扫描 dirty 队列并回写；\texttt{max\_pages == 0} 表示尽量刷完。
 \end{itemize}
 
-\subsection{LRU 实现}
+\texttt{fix\_page()}、\texttt{flush\_page()} 和 \texttt{checkpoint()} 仍保留为
+旧测试或非 scheduler 场景的同步兼容辅助，不是任务书要求的主路径。调度器工作线程
+内不得用同步等待包装异步 I/O。
+
+\subsection{LRU 和 pending I/O}
 
 LRU 使用标准平均 \texttt{O(1)} 结构：
 
@@ -44,59 +55,40 @@ LRU 使用标准平均 \texttt{O(1)} 结构：
 
 页面命中时，如果该 frame 在 LRU 中，先从 LRU 移出并增加 pin count；
 guard 释放到 pin count 为 0 时再把文件页放回 LRU 队头。新页装入时优先使用
-idle frame；idle 为空时选择 LRU 队尾 victim。dirty victim 在替换前必须先写回，
-写回失败则保留原绑定并返回错误。
+idle frame；idle 为空时选择 LRU 队尾 victim。dirty victim 在替换前必须先异步
+写回；写回期间页表同时保留旧页映射，并为目标 \texttt{<fd,page\_id>} 插入
+\texttt{io\_pending} 占位，避免并发请求把同一目标页加载到第二个 frame。写回成功后
+再删除旧页映射、绑定新页并异步读入目标页。
 
-\subsection{队列语义}
+正在异步读写的 frame 设置 \texttt{io\_pending}，不进入 LRU，也不会成为 victim。
+同一 \texttt{<fd,page\_id>} 正在加载时，当前版本直接返回 \texttt{EBUSY}，
+不维护等待队列。
 
-当前实现把 frame 当前位置和 dirty 状态分开维护：
+\subsection{I/O 语义}
 
-\begin{itemize}
-  \item \texttt{idle}：未绑定任何文件页或内存页的空闲帧。
-  \item \texttt{fix}：当前不可淘汰的帧，包括 pinned 文件页、pinned 内存页，以及 unpinned 但仍不可 swap 的内存页。
-  \item \texttt{lru}：pin count 为 0 且可淘汰的文件页。
-  \item \texttt{dirty}：dirty 文件页的独立队列；dirty 页可以同时处于 \texttt{fix} 或 \texttt{lru}。
-\end{itemize}
+buffer 内部使用 \texttt{page\_read\_task} 和 \texttt{page\_write\_task}
+继承 \texttt{wf::io::uring\_task}。它们在 \texttt{prepare()} 中分别调用
+\texttt{io\_uring\_prep\_read} 和 \texttt{io\_uring\_prep\_write}，文件偏移为
+\texttt{page\_id * kPageSize}。
 
-\texttt{new\_memory\_page()} 创建的页面不绑定 \texttt{fd/page\_id}，不进入页表和
-LRU，也不会被文件页请求淘汰。对未绑定内存页调用 \texttt{mark\_dirty()} 会返回
-\texttt{EINVAL}。
-
-\subsection{同步 I/O 边界}
-
-\texttt{fix\_page()} 未命中时使用 \texttt{pread()} 从
-\texttt{page\_id * kPageSize} 偏移读取一页。文件短读或读到 EOF 时，剩余页面内存
-补零。dirty 页回写使用 \texttt{pwrite()} 循环写满整页，并处理 \texttt{EINTR}。
-
-本轮实现只提供同步核心，后续可以在 \texttt{read\_page()} 和
-\texttt{write\_page()} 内部替换为 \texttt{io\_uring\_service} 调度；当前 public
-storage 页面 API 不依赖异步调度类型。
+读一页时，短读或 EOF 后剩余页面内存补零。写一页时，短写继续提交剩余部分，直到
+写满 \texttt{kPageSize} 或返回错误。I/O 完成回调重新持有 buffer mutex 后更新
+页表、LRU、dirty、pin count 和 \texttt{io\_pending}。
 
 \subsection{测试覆盖}
 
-\texttt{waterfall/storage/test\_buffer.cc} 覆盖以下行为：
+\texttt{waterfall/storage/test\_buffer.cc} 覆盖同步兼容行为和异步主路径：
 
 \begin{itemize}
-  \item \texttt{StartsWithAllFramesIdle}：验证初始化后 idle 帧数量等于 capacity。
-  \item \texttt{RepeatedFixHitsSameFrameAndMaintainsPinCount}：重复 fix 同一 \texttt{<fd,page\_id>} 命中同一 frame，并维护 pin count。
-  \item \texttt{UnfixedPageReentersLruAndHitUsesHashLookup}：验证 unfix 后进入 LRU，再次访问通过页表命中。
-  \item \texttt{EvictsLeastRecentlyUsedTailFrame}：验证 LRU victim 来自队尾，访问顺序符合 MRU/LRU 语义。
-  \item \texttt{DirtyVictimIsWrittenBeforeEviction}：验证 dirty victim 替换前写回文件。
-  \item \texttt{CleanVictimDoesNotWriteModifiedMemory}：验证未标 dirty 的 victim 不把内存修改写回文件。
-  \item \texttt{ReturnsNoSpaceWhenEveryFrameIsPinned}：所有帧 pinned 时，新页面请求返回 \texttt{ENOSPC}。
-  \item \texttt{MemoryPageIsUnboundFixedAndNotEvictable}：验证内存页不进页表、不进 LRU、不可被淘汰。
-  \item \texttt{CheckpointFlushesAllOrLimitedDirtyPages}：验证 \texttt{checkpoint()} 和 \texttt{checkpoint(max\_pages)} 的回写数量语义。
+  \item 初始化、重复 fix 命中、unfix 后进入 LRU、LRU victim 选择。
+  \item dirty victim 替换前写回；clean victim 不写回。
+  \item 所有帧 pinned 或 fixed 时返回 \texttt{ENOSPC}。
+  \item 内存页不进页表、不进 LRU、不可被文件页淘汰。
+  \item 同步兼容 \texttt{checkpoint()} 的完整和分批刷页语义。
+  \item 异步 \texttt{fix} 未命中短读补零、命中同一 frame、加载中重复 fix 返回 \texttt{EBUSY}。
+  \item dirty victim 异步写回后再淘汰、异步 flush 和异步 checkpoint。
 \end{itemize}
 
-集成测试中新增的 buffer/segment/page 持久化用例进一步验证：
-\texttt{segment\_bitmap} 提供 \texttt{page\_id}，buffer 返回页面内存，
-\texttt{heap\_page} 在该内存上写入记录，\texttt{checkpoint()} 后使用新的
-\texttt{buffer\_manager} 重新读入页面，记录内容仍可解码。
-
-\subsection{本轮开发边界}
-
-本轮已完成同步 I/O buffer manager、RAII pin guard、平均 \texttt{O(1)} LRU、
-dirty/flush/checkpoint、固定内存页，以及 buffer 与 page/segment 的轻量集成测试。
-
-并发 latch 使用、异步 I/O 接入、页面分配器策略、恢复协议和事务层 pin/latch 规则
-不属于本轮交付目标。
+异步测试在运行前探测 \texttt{io\_uring\_queue\_init}；如果当前内核或沙箱禁止
+\texttt{io\_uring}，测试会跳过异步用例，避免触发 \texttt{io\_uring\_service}
+初始化断言。

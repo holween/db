@@ -10,7 +10,9 @@
 
 #include <cerrno>
 #include <cstring>
+#include <sys/mman.h>
 #include <unistd.h>
+#include <waterfall/io/error.h>
 #include <waterfall/utils/system_errors.h>
 
 namespace wf::storage {
@@ -35,13 +37,63 @@ size_t buffer_page_id_hash::operator()(const buffer_page_id &id) const
 }
 
 buffer_frame::buffer_frame(size_t id)
-    : page_(new unsigned char[kPageSize])
-    , frame_id(id)
+    : frame_id(id)
 {
+    void *mapped = ::mmap(
+        nullptr,
+        kPageSize,
+        PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS,
+        -1,
+        0);
+    if (mapped == MAP_FAILED) {
+        page_ = nullptr;
+        init_error_ = errno_error();
+        return;
+    }
+
+    page_ = static_cast<unsigned char *>(mapped);
+    page_locked_ = (::mlock(page_, kPageSize) == 0);
+
     reset_page();
 }
 
-void buffer_frame::reset_page() { ::memset(page_.get(), 0, kPageSize); }
+buffer_frame::~buffer_frame()
+{
+    if (page_ == nullptr) return;
+    if (page_locked_) (void) ::munlock(page_, kPageSize);
+    (void) ::munmap(page_, kPageSize);
+}
+
+void buffer_frame::reset_page()
+{
+    if (page_ != nullptr) ::memset(page_, 0, kPageSize);
+}
+
+buffer_fix_page_op::buffer_fix_page_op(
+    int fd,
+    page_id_t page_id,
+    callback_type complete_func)
+    : async_task(complete_func)
+    , fd_(fd)
+    , page_id_(page_id)
+{}
+
+buffer_flush_page_op::buffer_flush_page_op(
+    int fd,
+    page_id_t page_id,
+    callback_type complete_func)
+    : async_task(complete_func)
+    , fd_(fd)
+    , page_id_(page_id)
+{}
+
+buffer_checkpoint_op::buffer_checkpoint_op(
+    callback_type complete_func,
+    size_t max_pages)
+    : async_task(complete_func)
+    , max_pages_(max_pages)
+{}
 
 buffer_page_guard::~buffer_page_guard() { reset(); }
 
@@ -80,16 +132,218 @@ void buffer_page_guard::reset()
     frame_ = nullptr;
 }
 
-buffer_manager::buffer_manager(size_t capacity)
+class buffer_manager::page_read_task : public wf::io::uring_task
+{
+  private:
+    buffer_manager *manager_;
+    buffer_fix_page_op *op_;
+    buffer_frame *frame_;
+    size_t bytes_done_ = 0;
+
+  public:
+    page_read_task(
+        buffer_manager *manager,
+        buffer_fix_page_op *op,
+        buffer_frame *frame)
+        : uring_task(
+              &page_read_task::do_complete,
+              &page_read_task::do_prepare,
+              &page_read_task::do_perform)
+        , manager_(manager)
+        , op_(op)
+        , frame_(frame)
+    {}
+
+  private:
+    static void do_prepare(wf::io::uring_task *base, ::io_uring_sqe *sqe)
+    {
+        page_read_task *self = static_cast<page_read_task *>(base);
+        off_t offset = page_offset(self->op_->page_id()) +
+                       static_cast<off_t>(self->bytes_done_);
+        ::io_uring_prep_read(
+            sqe,
+            self->op_->fd(),
+            self->frame_->data() + self->bytes_done_,
+            kPageSize - self->bytes_done_,
+            offset);
+    }
+
+    static bool do_perform(wf::io::uring_task *, bool after)
+    {
+        return after;
+    }
+
+    static void do_complete(void *owner, wf::io::async_task *base, void *result)
+    {
+        page_read_task *self = static_cast<page_read_task *>(base);
+        if (owner == nullptr) {
+            delete self;
+            return;
+        }
+
+        error_info err = wf::io::ptr_to_info(result);
+        if (err != utils::OK) {
+            self->manager_->finish_fix_read(*self->op_, *self->frame_, err);
+            delete self;
+            return;
+        }
+
+        if (self->bytes_transferred_ == 0) {
+            ::memset(
+                self->frame_->data() + self->bytes_done_,
+                0,
+                kPageSize - self->bytes_done_);
+            self->manager_->finish_fix_read(
+                *self->op_,
+                *self->frame_,
+                utils::OK);
+            delete self;
+            return;
+        }
+
+        self->bytes_done_ += self->bytes_transferred_;
+        if (self->bytes_done_ >= kPageSize) {
+            self->manager_->finish_fix_read(
+                *self->op_,
+                *self->frame_,
+                utils::OK);
+            delete self;
+            return;
+        }
+
+        self->manager_->uring_service_->async_request(self);
+    }
+};
+
+class buffer_manager::page_write_task : public wf::io::uring_task
+{
+  public:
+    enum class purpose
+    {
+        victim_then_read,
+        flush_page,
+        checkpoint,
+    };
+
+  private:
+    buffer_manager *manager_;
+    wf::io::async_task *op_;
+    buffer_frame *frame_;
+    purpose purpose_;
+    buffer_page_id page_id_;
+    size_t bytes_done_ = 0;
+
+  public:
+    page_write_task(
+        buffer_manager *manager,
+        wf::io::async_task *op,
+        buffer_frame *frame,
+        purpose task_purpose)
+        : uring_task(
+              &page_write_task::do_complete,
+              &page_write_task::do_prepare,
+              &page_write_task::do_perform)
+        , manager_(manager)
+        , op_(op)
+        , frame_(frame)
+        , purpose_(task_purpose)
+        , page_id_(frame->page_id_)
+    {}
+
+  private:
+    static void do_prepare(wf::io::uring_task *base, ::io_uring_sqe *sqe)
+    {
+        page_write_task *self = static_cast<page_write_task *>(base);
+        off_t offset = page_offset(self->page_id_.page_id) +
+                       static_cast<off_t>(self->bytes_done_);
+        ::io_uring_prep_write(
+            sqe,
+            self->page_id_.fd,
+            self->frame_->data() + self->bytes_done_,
+            kPageSize - self->bytes_done_,
+            offset);
+    }
+
+    static bool do_perform(wf::io::uring_task *, bool after)
+    {
+        return after;
+    }
+
+    static void do_complete(void *owner, wf::io::async_task *base, void *result)
+    {
+        page_write_task *self = static_cast<page_write_task *>(base);
+        if (owner == nullptr) {
+            delete self;
+            return;
+        }
+
+        error_info err = wf::io::ptr_to_info(result);
+        if (err != utils::OK) {
+            self->finish(err);
+            delete self;
+            return;
+        }
+
+        if (self->bytes_transferred_ == 0) {
+            self->finish(utils::system_errors::system_EIO);
+            delete self;
+            return;
+        }
+
+        self->bytes_done_ += self->bytes_transferred_;
+        if (self->bytes_done_ >= kPageSize) {
+            self->finish(utils::OK);
+            delete self;
+            return;
+        }
+
+        self->manager_->uring_service_->async_request(self);
+    }
+
+    void finish(error_info result)
+    {
+        switch (purpose_) {
+        case purpose::victim_then_read:
+            manager_->finish_victim_write(
+                *static_cast<buffer_fix_page_op *>(op_),
+                *frame_,
+                result);
+            break;
+        case purpose::flush_page:
+            manager_->finish_flush_write(
+                *static_cast<buffer_flush_page_op *>(op_),
+                *frame_,
+                result);
+            break;
+        case purpose::checkpoint:
+            manager_->finish_checkpoint_write(
+                *static_cast<buffer_checkpoint_op *>(op_),
+                *frame_,
+                result);
+            break;
+        }
+    }
+};
+
+buffer_manager::buffer_manager(
+    size_t capacity,
+    wf::io::io_uring_service *uring_service)
+    : uring_service_(uring_service)
 {
     frames_.reserve(capacity);
     for (size_t i = 0; i < capacity; ++i) {
         frames_.push_back(std::unique_ptr<buffer_frame>(new buffer_frame(i)));
+        if (frames_.back()->init_error() != utils::OK &&
+            init_error_ == utils::OK)
+            init_error_ = frames_.back()->init_error();
         idle_list_.push_back(frames_.back().get());
     }
 }
 
-buffer_manager::~buffer_manager() { (void) checkpoint(); }
+buffer_manager::~buffer_manager()
+{
+    if (uring_service_ == nullptr) (void) checkpoint();
+}
 
 size_t buffer_manager::capacity() const
 {
@@ -134,12 +388,14 @@ error_info
 buffer_manager::fix_page(int fd, page_id_t page_id, buffer_page_guard &guard)
 {
     guard.reset();
+    if (init_error_ != utils::OK) return init_error_;
 
     std::lock_guard<std::mutex> lock(mutex_);
     buffer_page_id id{fd, page_id};
     auto found = frame_table_.find(id);
     if (found != frame_table_.end()) {
         buffer_frame *frame = found->second.frame;
+        if (frame->io_pending_) return utils::system_errors::system_EBUSY;
         if (frame->in_lru_) leave_lru(*frame);
         frame->state_ = buffer_frame::queue_state::fix;
         ++frame->pin_count_;
@@ -168,6 +424,7 @@ buffer_manager::fix_page(int fd, page_id_t page_id, buffer_page_guard &guard)
 error_info buffer_manager::new_memory_page(buffer_page_guard &guard)
 {
     guard.reset();
+    if (init_error_ != utils::OK) return init_error_;
 
     std::lock_guard<std::mutex> lock(mutex_);
     buffer_frame *frame = nullptr;
@@ -188,6 +445,7 @@ error_info buffer_manager::mark_dirty(buffer_frame &frame)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!frame.has_page_id_) return utils::system_errors::system_EINVAL;
+    if (frame.io_pending_) return utils::system_errors::system_EBUSY;
     mark_frame_dirty(frame);
     return utils::OK;
 }
@@ -203,6 +461,8 @@ error_info buffer_manager::flush_page(int fd, page_id_t page_id)
     std::lock_guard<std::mutex> lock(mutex_);
     auto found = frame_table_.find(buffer_page_id{fd, page_id});
     if (found == frame_table_.end()) return utils::system_errors::system_ENOENT;
+    if (found->second.frame->io_pending_)
+        return utils::system_errors::system_EBUSY;
     return flush_frame(*found->second.frame);
 }
 
@@ -214,6 +474,7 @@ error_info buffer_manager::checkpoint(size_t max_pages)
     while (it != dirty_list_.end() && (max_pages == 0 || flushed < max_pages)) {
         buffer_frame *frame = *it;
         ++it;
+        if (frame->io_pending_) return utils::system_errors::system_EBUSY;
         error_info err = flush_frame(*frame);
         if (err != utils::OK) return err;
         ++flushed;
@@ -248,6 +509,7 @@ error_info buffer_manager::acquire_frame(buffer_frame *&frame)
 error_info
 buffer_manager::read_page(int fd, page_id_t page_id, buffer_frame &frame)
 {
+    if (frame.data() == nullptr) return utils::system_errors::system_ENOMEM;
     frame.reset_page();
     size_t bytes_read = 0;
     off_t offset = page_offset(page_id);
@@ -274,6 +536,7 @@ buffer_manager::read_page(int fd, page_id_t page_id, buffer_frame &frame)
 error_info buffer_manager::write_page(buffer_frame &frame)
 {
     if (!frame.has_page_id_) return utils::system_errors::system_EINVAL;
+    if (frame.data() == nullptr) return utils::system_errors::system_ENOMEM;
 
     size_t bytes_written = 0;
     off_t offset = page_offset(frame.page_id_.page_id);
@@ -296,6 +559,7 @@ error_info buffer_manager::write_page(buffer_frame &frame)
 error_info buffer_manager::flush_frame(buffer_frame &frame)
 {
     if (!frame.dirty_) return utils::OK;
+    if (frame.io_pending_) return utils::system_errors::system_EBUSY;
     error_info err = write_page(frame);
     if (err != utils::OK) return err;
     frame.dirty_ = false;
@@ -315,9 +579,11 @@ void buffer_manager::make_idle(buffer_frame &frame)
 {
     leave_lru(frame);
     leave_dirty(frame);
+    if (frame.has_page_id_) frame_table_.erase(frame.page_id_);
     frame.has_page_id_ = false;
     frame.memory_page_ = false;
     frame.dirty_ = false;
+    frame.io_pending_ = false;
     frame.pin_count_ = 0;
     frame.state_ = buffer_frame::queue_state::idle;
     frame.reset_page();
@@ -361,11 +627,307 @@ error_info buffer_manager::unfix_guard_frame(buffer_frame &frame)
     if (frame.pin_count_ == 0) return utils::system_errors::system_EINVAL;
     --frame.pin_count_;
     if (frame.pin_count_ != 0) return utils::OK;
+    if (frame.io_pending_) {
+        frame.state_ = buffer_frame::queue_state::fix;
+        return utils::OK;
+    }
     if (frame.has_page_id_ && !frame.memory_page_)
         enter_lru_front(frame);
     else
         frame.state_ = buffer_frame::queue_state::fix;
     return utils::OK;
+}
+
+void buffer_manager::complete_async(wf::io::async_task &op, error_info result)
+{
+    op.result_ = result;
+    op.complete(this, wf::io::info_to_ptr(result));
+}
+
+wf::io::channel_task::status
+buffer_manager::async_fix_page(buffer_fix_page_op &op)
+{
+    op.guard_.reset();
+    if (init_error_ != utils::OK) {
+        complete_async(op, init_error_);
+        return wf::io::channel_task::done;
+    }
+    if (uring_service_ == nullptr) {
+        complete_async(op, utils::system_errors::system_EINVAL);
+        return wf::io::channel_task::done;
+    }
+
+    std::unique_lock<std::mutex> lock(mutex_);
+    buffer_page_id id{op.fd(), op.page_id()};
+    auto found = frame_table_.find(id);
+    if (found != frame_table_.end()) {
+        buffer_frame *frame = found->second.frame;
+        if (frame->io_pending_) {
+            lock.unlock();
+            complete_async(op, utils::system_errors::system_EBUSY);
+            return wf::io::channel_task::done;
+        }
+        if (frame->in_lru_) leave_lru(*frame);
+        frame->state_ = buffer_frame::queue_state::fix;
+        ++frame->pin_count_;
+        op.guard_.reset(this, frame);
+        lock.unlock();
+        complete_async(op, utils::OK);
+        return wf::io::channel_task::done;
+    }
+
+    buffer_frame *frame = nullptr;
+    if (!idle_list_.empty()) {
+        frame = idle_list_.front();
+        idle_list_.pop_front();
+        bind_frame(*frame, op.fd(), op.page_id());
+        frame->pin_count_ = 0;
+        frame->state_ = buffer_frame::queue_state::fix;
+        frame->io_pending_ = true;
+        frame_table_[id] = frame_table_entry{frame};
+        frame->reset_page();
+        lock.unlock();
+        return start_page_read(op, *frame);
+    }
+
+    if (lru_list_.empty()) {
+        lock.unlock();
+        complete_async(op, utils::system_errors::system_ENOSPC);
+        return wf::io::channel_task::done;
+    }
+
+    frame = lru_list_.back();
+    leave_lru(*frame);
+    frame->state_ = buffer_frame::queue_state::fix;
+    frame->io_pending_ = true;
+
+    if (frame->dirty_) {
+        frame_table_[id] = frame_table_entry{frame};
+        lock.unlock();
+        return start_victim_write_then_read(op, *frame);
+    }
+
+    if (frame->has_page_id_) frame_table_.erase(frame->page_id_);
+    bind_frame(*frame, op.fd(), op.page_id());
+    frame->pin_count_ = 0;
+    frame_table_[id] = frame_table_entry{frame};
+    frame->reset_page();
+    lock.unlock();
+    return start_page_read(op, *frame);
+}
+
+wf::io::channel_task::status
+buffer_manager::async_flush_page(buffer_flush_page_op &op)
+{
+    if (init_error_ != utils::OK) {
+        complete_async(op, init_error_);
+        return wf::io::channel_task::done;
+    }
+    if (uring_service_ == nullptr) {
+        complete_async(op, utils::system_errors::system_EINVAL);
+        return wf::io::channel_task::done;
+    }
+
+    std::unique_lock<std::mutex> lock(mutex_);
+    auto found = frame_table_.find(buffer_page_id{op.fd(), op.page_id()});
+    if (found == frame_table_.end()) {
+        lock.unlock();
+        complete_async(op, utils::system_errors::system_ENOENT);
+        return wf::io::channel_task::done;
+    }
+
+    buffer_frame *frame = found->second.frame;
+    if (frame->io_pending_) {
+        lock.unlock();
+        complete_async(op, utils::system_errors::system_EBUSY);
+        return wf::io::channel_task::done;
+    }
+    if (!frame->dirty_) {
+        lock.unlock();
+        complete_async(op, utils::OK);
+        return wf::io::channel_task::done;
+    }
+
+    if (frame->in_lru_) leave_lru(*frame);
+    frame->state_ = buffer_frame::queue_state::fix;
+    frame->io_pending_ = true;
+    lock.unlock();
+    return start_flush_write(op, *frame);
+}
+
+wf::io::channel_task::status
+buffer_manager::async_checkpoint(buffer_checkpoint_op &op)
+{
+    op.flushed_pages_ = 0;
+    if (init_error_ != utils::OK) {
+        complete_async(op, init_error_);
+        return wf::io::channel_task::done;
+    }
+    if (uring_service_ == nullptr) {
+        complete_async(op, utils::system_errors::system_EINVAL);
+        return wf::io::channel_task::done;
+    }
+    return continue_async_checkpoint(op);
+}
+
+wf::io::channel_task::status
+buffer_manager::start_page_read(buffer_fix_page_op &op, buffer_frame &frame)
+{
+    page_read_task *task = new page_read_task(this, &op, &frame);
+    return uring_service_->async_request(task);
+}
+
+wf::io::channel_task::status
+buffer_manager::start_victim_write_then_read(
+    buffer_fix_page_op &op,
+    buffer_frame &frame)
+{
+    page_write_task *task = new page_write_task(
+        this,
+        &op,
+        &frame,
+        page_write_task::purpose::victim_then_read);
+    return uring_service_->async_request(task);
+}
+
+wf::io::channel_task::status
+buffer_manager::start_flush_write(
+    buffer_flush_page_op &op,
+    buffer_frame &frame)
+{
+    page_write_task *task =
+        new page_write_task(this, &op, &frame, page_write_task::purpose::flush_page);
+    return uring_service_->async_request(task);
+}
+
+wf::io::channel_task::status
+buffer_manager::start_checkpoint_write(
+    buffer_checkpoint_op &op,
+    buffer_frame &frame)
+{
+    page_write_task *task =
+        new page_write_task(this, &op, &frame, page_write_task::purpose::checkpoint);
+    return uring_service_->async_request(task);
+}
+
+void buffer_manager::finish_fix_read(
+    buffer_fix_page_op &op,
+    buffer_frame &frame,
+    error_info result)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (result != utils::OK) {
+        make_idle(frame);
+        lock.unlock();
+        complete_async(op, result);
+        return;
+    }
+
+    frame.io_pending_ = false;
+    frame.pin_count_ = 1;
+    frame.state_ = buffer_frame::queue_state::fix;
+    op.guard_.reset(this, &frame);
+    lock.unlock();
+    complete_async(op, utils::OK);
+}
+
+void buffer_manager::finish_victim_write(
+    buffer_fix_page_op &op,
+    buffer_frame &frame,
+    error_info result)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (result != utils::OK) {
+        frame_table_.erase(buffer_page_id{op.fd(), op.page_id()});
+        frame.io_pending_ = false;
+        if (frame.pin_count_ == 0 && frame.has_page_id_ && !frame.memory_page_)
+            enter_lru_front(frame);
+        lock.unlock();
+        complete_async(op, result);
+        return;
+    }
+
+    if (frame.has_page_id_) frame_table_.erase(frame.page_id_);
+    frame.dirty_ = false;
+    leave_dirty(frame);
+    bind_frame(frame, op.fd(), op.page_id());
+    frame.pin_count_ = 0;
+    frame.io_pending_ = true;
+    frame_table_[buffer_page_id{op.fd(), op.page_id()}] =
+        frame_table_entry{&frame};
+    frame.reset_page();
+    lock.unlock();
+    start_page_read(op, frame);
+}
+
+void buffer_manager::finish_flush_write(
+    buffer_flush_page_op &op,
+    buffer_frame &frame,
+    error_info result)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (result == utils::OK) {
+        frame.dirty_ = false;
+        leave_dirty(frame);
+    }
+    frame.io_pending_ = false;
+    if (frame.pin_count_ == 0 && frame.has_page_id_ && !frame.memory_page_)
+        enter_lru_front(frame);
+    lock.unlock();
+    complete_async(op, result);
+}
+
+void buffer_manager::finish_checkpoint_write(
+    buffer_checkpoint_op &op,
+    buffer_frame &frame,
+    error_info result)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (result == utils::OK) {
+        frame.dirty_ = false;
+        leave_dirty(frame);
+        ++op.flushed_pages_;
+    }
+    frame.io_pending_ = false;
+    if (frame.pin_count_ == 0 && frame.has_page_id_ && !frame.memory_page_)
+        enter_lru_front(frame);
+    lock.unlock();
+
+    if (result != utils::OK) {
+        complete_async(op, result);
+        return;
+    }
+    continue_async_checkpoint(op);
+}
+
+wf::io::channel_task::status
+buffer_manager::continue_async_checkpoint(buffer_checkpoint_op &op)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (op.max_pages_ != 0 && op.flushed_pages_ >= op.max_pages_) {
+        lock.unlock();
+        complete_async(op, utils::OK);
+        return wf::io::channel_task::done;
+    }
+
+    buffer_frame *pending = nullptr;
+    for (buffer_frame *frame : dirty_list_) {
+        if (frame->io_pending_) {
+            pending = frame;
+            continue;
+        }
+        if (frame->in_lru_) leave_lru(*frame);
+        frame->state_ = buffer_frame::queue_state::fix;
+        frame->io_pending_ = true;
+        lock.unlock();
+        return start_checkpoint_write(op, *frame);
+    }
+
+    lock.unlock();
+    complete_async(
+        op,
+        pending == nullptr ? utils::OK : utils::system_errors::system_EBUSY);
+    return wf::io::channel_task::done;
 }
 
 } // namespace wf::storage
