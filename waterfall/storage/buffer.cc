@@ -22,10 +22,7 @@ off_t page_offset(page_id_t page_id)
     return static_cast<off_t>(page_id) * static_cast<off_t>(kPageSize);
 }
 
-error_info errno_error()
-{
-    return utils::system_error(errno);
-}
+error_info errno_error() { return utils::system_error(errno); }
 
 } // namespace
 
@@ -44,15 +41,9 @@ buffer_frame::buffer_frame(size_t id)
     reset_page();
 }
 
-void buffer_frame::reset_page()
-{
-    ::memset(page_.get(), 0, kPageSize);
-}
+void buffer_frame::reset_page() { ::memset(page_.get(), 0, kPageSize); }
 
-buffer_page_guard::~buffer_page_guard()
-{
-    reset();
-}
+buffer_page_guard::~buffer_page_guard() { reset(); }
 
 buffer_page_guard::buffer_page_guard(buffer_page_guard &&other) noexcept
     : manager_(other.manager_)
@@ -84,7 +75,7 @@ void buffer_page_guard::reset(buffer_manager *manager, buffer_frame *frame)
 void buffer_page_guard::reset()
 {
     if (manager_ != nullptr && frame_ != nullptr)
-        (void)manager_->unfix_page(*frame_);
+        (void) manager_->unfix_page(*frame_);
     manager_ = nullptr;
     frame_ = nullptr;
 }
@@ -92,17 +83,13 @@ void buffer_page_guard::reset()
 buffer_manager::buffer_manager(size_t capacity)
 {
     frames_.reserve(capacity);
-    for (size_t i = 0; i < capacity; ++i)
-    {
+    for (size_t i = 0; i < capacity; ++i) {
         frames_.push_back(std::unique_ptr<buffer_frame>(new buffer_frame(i)));
         idle_list_.push_back(frames_.back().get());
     }
 }
 
-buffer_manager::~buffer_manager()
-{
-    (void)checkpoint();
-}
+buffer_manager::~buffer_manager() { (void) checkpoint(); }
 
 size_t buffer_manager::capacity() const
 {
@@ -143,16 +130,15 @@ size_t buffer_manager::cached_count() const
     return frame_table_.size();
 }
 
-error_info buffer_manager::fix_page(
-    int fd, page_id_t page_id, buffer_page_guard &guard)
+error_info
+buffer_manager::fix_page(int fd, page_id_t page_id, buffer_page_guard &guard)
 {
     guard.reset();
 
     std::lock_guard<std::mutex> lock(mutex_);
     buffer_page_id id{fd, page_id};
     auto found = frame_table_.find(id);
-    if (found != frame_table_.end())
-    {
+    if (found != frame_table_.end()) {
         buffer_frame *frame = found->second.frame;
         if (frame->in_lru_) leave_lru(*frame);
         frame->state_ = buffer_frame::queue_state::fix;
@@ -166,8 +152,7 @@ error_info buffer_manager::fix_page(
     if (err != utils::OK) return err;
 
     err = read_page(fd, page_id, *frame);
-    if (err != utils::OK)
-    {
+    if (err != utils::OK) {
         make_idle(*frame);
         return err;
     }
@@ -226,8 +211,7 @@ error_info buffer_manager::checkpoint(size_t max_pages)
     std::lock_guard<std::mutex> lock(mutex_);
     size_t flushed = 0;
     auto it = dirty_list_.begin();
-    while (it != dirty_list_.end() && (max_pages == 0 || flushed < max_pages))
-    {
+    while (it != dirty_list_.end() && (max_pages == 0 || flushed < max_pages)) {
         buffer_frame *frame = *it;
         ++it;
         error_info err = flush_frame(*frame);
@@ -239,8 +223,7 @@ error_info buffer_manager::checkpoint(size_t max_pages)
 
 error_info buffer_manager::acquire_frame(buffer_frame *&frame)
 {
-    if (!idle_list_.empty())
-    {
+    if (!idle_list_.empty()) {
         frame = idle_list_.front();
         idle_list_.pop_front();
         frame->state_ = buffer_frame::queue_state::fix;
@@ -269,15 +252,13 @@ buffer_manager::read_page(int fd, page_id_t page_id, buffer_frame &frame)
     size_t bytes_read = 0;
     off_t offset = page_offset(page_id);
 
-    while (bytes_read < kPageSize)
-    {
+    while (bytes_read < kPageSize) {
         ssize_t rc = ::pread(
             fd,
             frame.data() + bytes_read,
             kPageSize - bytes_read,
             offset + static_cast<off_t>(bytes_read));
-        if (rc < 0)
-        {
+        if (rc < 0) {
             if (errno == EINTR) continue;
             return errno_error();
         }
@@ -296,15 +277,13 @@ error_info buffer_manager::write_page(buffer_frame &frame)
 
     size_t bytes_written = 0;
     off_t offset = page_offset(frame.page_id_.page_id);
-    while (bytes_written < kPageSize)
-    {
+    while (bytes_written < kPageSize) {
         ssize_t rc = ::pwrite(
             frame.page_id_.fd,
             frame.data() + bytes_written,
             kPageSize - bytes_written,
             offset + static_cast<off_t>(bytes_written));
-        if (rc < 0)
-        {
+        if (rc < 0) {
             if (errno == EINTR) continue;
             return errno_error();
         }
@@ -324,8 +303,7 @@ error_info buffer_manager::flush_frame(buffer_frame &frame)
     return utils::OK;
 }
 
-void buffer_manager::bind_frame(
-    buffer_frame &frame, int fd, page_id_t page_id)
+void buffer_manager::bind_frame(buffer_frame &frame, int fd, page_id_t page_id)
 {
     frame.page_id_ = buffer_page_id{fd, page_id};
     frame.has_page_id_ = true;

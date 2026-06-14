@@ -33,8 +33,8 @@ class temp_file
     temp_file() { fd_ = ::mkstemp(path_); }
     ~temp_file()
     {
-        if (fd_ >= 0) (void)::close(fd_);
-        (void)::unlink(path_);
+        if (fd_ >= 0) (void) ::close(fd_);
+        (void) ::unlink(path_);
     }
 
     int fd() const { return fd_; }
@@ -240,7 +240,8 @@ TEST_F(StorageIntegrationTest, BufferBacksSegmentPageAndPersistsHeapRecord)
 
     buffer_manager reloaded_manager(1);
     buffer_page_guard reloaded;
-    ASSERT_EQ(reloaded_manager.fix_page(file.fd(), page_id, reloaded), utils::OK);
+    ASSERT_EQ(
+        reloaded_manager.fix_page(file.fd(), page_id, reloaded), utils::OK);
     ASSERT_TRUE(segment.contains(page_id));
 
     heap_page restored(reloaded.data());

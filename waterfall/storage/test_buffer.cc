@@ -36,8 +36,8 @@ class temp_file
 
     ~temp_file()
     {
-        if (fd_ >= 0) (void)::close(fd_);
-        if (!path_.empty()) (void)::unlink(path_.c_str());
+        if (fd_ >= 0) (void) ::close(fd_);
+        if (!path_.empty()) (void) ::unlink(path_.c_str());
     }
 
     int fd() const { return fd_; }

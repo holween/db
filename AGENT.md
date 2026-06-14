@@ -69,38 +69,69 @@ A test is acceptable only if breaking it usually indicates a real product or con
 **Build outside the source tree. Use the `build/` directory.**
 
 Do not compile from the repository root. The project Makefiles expect an
-out-of-source build:
+out-of-source build. Run this command from the `build/` directory:
 
 ```bash
-cd /home/apprentice/codes/db/build
 make -f ../Makefile
+```
+
+Run the local CI check before submitting changes. This mirrors
+`.github/workflows/ci.yml`: format changed C++ files, then build, test, and
+lint the `waterfall/` tree with the debug configuration.
+
+Run the format check from the repository root:
+
+```bash
+git fetch origin main
+files=$(git diff --name-only --diff-filter=ACMRT origin/main...HEAD -- \
+  'waterfall/*.cc' 'waterfall/*.h' 'waterfall/**/*.cc' 'waterfall/**/*.h')
+if [ -n "$files" ]; then
+  printf '%s\n' "$files" | xargs -r clang-format --dry-run --Werror
+fi
+```
+
+Then run the build, test, and lint checks from the `build/` directory:
+
+```bash
+make -f ../Makefile BUILD_TYPE=DEBUG SUBDIRS=waterfall/ clean
+make -f ../Makefile BUILD_TYPE=DEBUG SUBDIRS=waterfall/ all
+make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ test
+make BUILD_TYPE=DEBUG SUBDIRS=waterfall/ lint
+```
+
+If the format check fails locally or in CI, format the same changed C++ files
+from the repository root, then rerun the local CI check:
+
+```bash
+git fetch origin main
+files=$(git diff --name-only --diff-filter=ACMRT origin/main...HEAD -- \
+  'waterfall/*.cc' 'waterfall/*.h' 'waterfall/**/*.cc' 'waterfall/**/*.h')
+if [ -n "$files" ]; then
+  printf '%s\n' "$files" | xargs -r clang-format -i
+fi
 ```
 
 After the generated `build/Makefile` exists, this is also valid:
 
 ```bash
-cd /home/apprentice/codes/db/build
 make
 ```
 
 Run all tests from the build root:
 
 ```bash
-cd /home/apprentice/codes/db/build
 make test
 ```
 
 Build documentation separately:
 
 ```bash
-cd /home/apprentice/codes/db/build
 make doc
 ```
 
 Clean build outputs:
 
 ```bash
-cd /home/apprentice/codes/db/build
 make clean
 ```
 

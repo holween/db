@@ -114,7 +114,10 @@ class buffer_page_guard
     const buffer_frame &operator*() const { return *frame_; }
     buffer_frame *operator->() { return frame_; }
     const buffer_frame *operator->() const { return frame_; }
-    unsigned char *data() { return frame_ == nullptr ? nullptr : frame_->data(); }
+    unsigned char *data()
+    {
+        return frame_ == nullptr ? nullptr : frame_->data();
+    }
     const unsigned char *data() const
     {
         return frame_ == nullptr ? nullptr : frame_->data();
@@ -165,8 +168,7 @@ class buffer_manager
     size_t fix_count() const;
     size_t cached_count() const;
 
-    error_info fix_page(
-        int fd, page_id_t page_id, buffer_page_guard &guard);
+    error_info fix_page(int fd, page_id_t page_id, buffer_page_guard &guard);
     error_info new_memory_page(buffer_page_guard &guard);
     error_info mark_dirty(buffer_frame &frame);
     error_info unfix_page(buffer_frame &frame);
