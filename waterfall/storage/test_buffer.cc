@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <unistd.h
+#include <unistd.h>
 
 #include <gtest/gtest.h>
 #include <waterfall/utils/system_errors.h>
