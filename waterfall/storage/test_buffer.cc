@@ -331,8 +331,7 @@ class BufferAsyncTest : public ::testing::Test
         ASSERT_NE(scheduler_, nullptr);
         ASSERT_NE(registry_->has_service<wf::io::reactor_service>(), nullptr);
         ASSERT_NE(
-            registry_->has_service<wf::io::system_timer_service>(),
-            nullptr);
+            registry_->has_service<wf::io::system_timer_service>(), nullptr);
         uring_service_ =
             registry_->use_service<wf::io::io_uring_service>(registry_.get());
         ASSERT_NE(uring_service_, nullptr);
@@ -361,10 +360,7 @@ class BufferAsyncTest : public ::testing::Test
         wf::io::scheduler_service *scheduler;
         bool done = false;
 
-        async_fix(
-            wf::io::scheduler_service *s,
-            int fd,
-            page_id_t page_id)
+        async_fix(wf::io::scheduler_service *s, int fd, page_id_t page_id)
             : buffer_fix_page_op(fd, page_id, &async_fix::complete)
             , scheduler(s)
         {}
@@ -383,10 +379,7 @@ class BufferAsyncTest : public ::testing::Test
         wf::io::scheduler_service *scheduler;
         bool done = false;
 
-        async_flush(
-            wf::io::scheduler_service *s,
-            int fd,
-            page_id_t page_id)
+        async_flush(wf::io::scheduler_service *s, int fd, page_id_t page_id)
             : buffer_flush_page_op(fd, page_id, &async_flush::complete)
             , scheduler(s)
         {}
@@ -432,9 +425,7 @@ TEST_F(BufferAsyncTest, AsyncFixMissShortReadZeroFillAndHit)
     buffer_manager manager(2, uring_service_);
 
     async_fix miss(scheduler_, file.fd(), 7);
-    ASSERT_EQ(
-        manager.async_fix_page(miss),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(miss), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_TRUE(miss.done);
     ASSERT_EQ(miss.result_, utils::OK);
@@ -457,14 +448,10 @@ TEST_F(BufferAsyncTest, DuplicateAsyncFixWhileLoadingReturnsBusy)
     buffer_manager manager(1, uring_service_);
 
     async_fix loading(scheduler_, file.fd(), 3);
-    ASSERT_EQ(
-        manager.async_fix_page(loading),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(loading), wf::io::channel_task::not_done);
 
     async_fix duplicate(nullptr, file.fd(), 3);
-    ASSERT_EQ(
-        manager.async_fix_page(duplicate),
-        wf::io::channel_task::done);
+    ASSERT_EQ(manager.async_fix_page(duplicate), wf::io::channel_task::done);
     ASSERT_TRUE(duplicate.done);
     EXPECT_EQ(duplicate.result_, utils::system_errors::system_EBUSY);
 
@@ -480,9 +467,7 @@ TEST_F(BufferAsyncTest, DuplicateAsyncFixDuringDirtyVictimWriteReturnsBusy)
     buffer_manager manager(2, uring_service_);
 
     async_fix page1(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_fix_page(page1),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page1), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page1.result_, utils::OK);
     fill_page(page1.data(), 0x31);
@@ -490,22 +475,18 @@ TEST_F(BufferAsyncTest, DuplicateAsyncFixDuringDirtyVictimWriteReturnsBusy)
     page1.guard().reset();
 
     async_fix page2(scheduler_, file.fd(), 2);
-    ASSERT_EQ(
-        manager.async_fix_page(page2),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page2), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page2.result_, utils::OK);
     page2.guard().reset();
 
     async_fix first_target(scheduler_, file.fd(), 3);
     ASSERT_EQ(
-        manager.async_fix_page(first_target),
-        wf::io::channel_task::not_done);
+        manager.async_fix_page(first_target), wf::io::channel_task::not_done);
 
     async_fix duplicate_target(nullptr, file.fd(), 3);
     ASSERT_EQ(
-        manager.async_fix_page(duplicate_target),
-        wf::io::channel_task::done);
+        manager.async_fix_page(duplicate_target), wf::io::channel_task::done);
     ASSERT_TRUE(duplicate_target.done);
     EXPECT_EQ(duplicate_target.result_, utils::system_errors::system_EBUSY);
     EXPECT_EQ(manager.cached_count(), 3);
@@ -524,9 +505,7 @@ TEST_F(BufferAsyncTest, AsyncDirtyVictimIsWrittenBeforeEviction)
     buffer_manager manager(1, uring_service_);
 
     async_fix page1(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_fix_page(page1),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page1), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page1.result_, utils::OK);
     fill_page(page1.data(), 0x5a);
@@ -534,9 +513,7 @@ TEST_F(BufferAsyncTest, AsyncDirtyVictimIsWrittenBeforeEviction)
     page1.guard().reset();
 
     async_fix page2(scheduler_, file.fd(), 2);
-    ASSERT_EQ(
-        manager.async_fix_page(page2),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page2), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_TRUE(page2.done);
     ASSERT_EQ(page2.result_, utils::OK);
@@ -550,9 +527,7 @@ TEST_F(BufferAsyncTest, AsyncFlushRejectsPinnedDirtyFrame)
     buffer_manager manager(1, uring_service_);
 
     async_fix page(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_fix_page(page),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page.result_, utils::OK);
 
@@ -560,9 +535,7 @@ TEST_F(BufferAsyncTest, AsyncFlushRejectsPinnedDirtyFrame)
     ASSERT_EQ(manager.mark_dirty(*page.frame()), utils::OK);
 
     async_flush flush(nullptr, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_flush_page(flush),
-        wf::io::channel_task::done);
+    ASSERT_EQ(manager.async_flush_page(flush), wf::io::channel_task::done);
     ASSERT_TRUE(flush.done);
     EXPECT_EQ(flush.result_, utils::system_errors::system_EBUSY);
     EXPECT_TRUE(page.frame()->is_dirty());
@@ -576,9 +549,7 @@ TEST_F(BufferAsyncTest, AsyncCheckpointRejectsPinnedDirtyFrame)
     buffer_manager manager(1, uring_service_);
 
     async_fix page(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_fix_page(page),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page.result_, utils::OK);
 
@@ -586,9 +557,7 @@ TEST_F(BufferAsyncTest, AsyncCheckpointRejectsPinnedDirtyFrame)
     ASSERT_EQ(manager.mark_dirty(*page.frame()), utils::OK);
 
     async_checkpoint checkpoint(nullptr);
-    ASSERT_EQ(
-        manager.async_checkpoint(checkpoint),
-        wf::io::channel_task::done);
+    ASSERT_EQ(manager.async_checkpoint(checkpoint), wf::io::channel_task::done);
     ASSERT_TRUE(checkpoint.done);
     EXPECT_EQ(checkpoint.result_, utils::system_errors::system_EBUSY);
     EXPECT_EQ(checkpoint.flushed_pages(), 0);
@@ -603,9 +572,7 @@ TEST_F(BufferAsyncTest, AsyncFlushAndCheckpointWriteDirtyPages)
     buffer_manager manager(2, uring_service_);
 
     async_fix page1(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_fix_page(page1),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page1), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page1.result_, utils::OK);
     fill_page(page1.data(), 0x11);
@@ -613,9 +580,7 @@ TEST_F(BufferAsyncTest, AsyncFlushAndCheckpointWriteDirtyPages)
     page1.guard().reset();
 
     async_flush flush(scheduler_, file.fd(), 1);
-    ASSERT_EQ(
-        manager.async_flush_page(flush),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_flush_page(flush), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_TRUE(flush.done);
     ASSERT_EQ(flush.result_, utils::OK);
@@ -623,9 +588,7 @@ TEST_F(BufferAsyncTest, AsyncFlushAndCheckpointWriteDirtyPages)
     expect_disk_page_byte(file.fd(), 1, 0x11);
 
     async_fix page2(scheduler_, file.fd(), 2);
-    ASSERT_EQ(
-        manager.async_fix_page(page2),
-        wf::io::channel_task::not_done);
+    ASSERT_EQ(manager.async_fix_page(page2), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_EQ(page2.result_, utils::OK);
     fill_page(page2.data(), 0x22);
@@ -634,8 +597,7 @@ TEST_F(BufferAsyncTest, AsyncFlushAndCheckpointWriteDirtyPages)
 
     async_checkpoint checkpoint(scheduler_, 1);
     ASSERT_EQ(
-        manager.async_checkpoint(checkpoint),
-        wf::io::channel_task::not_done);
+        manager.async_checkpoint(checkpoint), wf::io::channel_task::not_done);
     run_until_stop();
     ASSERT_TRUE(checkpoint.done);
     ASSERT_EQ(checkpoint.result_, utils::OK);

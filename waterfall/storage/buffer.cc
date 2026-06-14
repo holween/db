@@ -168,10 +168,7 @@ class buffer_manager::page_read_task : public wf::io::uring_task
             offset);
     }
 
-    static bool do_perform(wf::io::uring_task *, bool after)
-    {
-        return after;
-    }
+    static bool do_perform(wf::io::uring_task *, bool after) { return after; }
 
     static void do_complete(void *owner, wf::io::async_task *base, void *result)
     {
@@ -194,9 +191,7 @@ class buffer_manager::page_read_task : public wf::io::uring_task
                 0,
                 kPageSize - self->bytes_done_);
             self->manager_->finish_fix_read(
-                *self->op_,
-                *self->frame_,
-                utils::OK);
+                *self->op_, *self->frame_, utils::OK);
             delete self;
             return;
         }
@@ -204,9 +199,7 @@ class buffer_manager::page_read_task : public wf::io::uring_task
         self->bytes_done_ += self->bytes_transferred_;
         if (self->bytes_done_ >= kPageSize) {
             self->manager_->finish_fix_read(
-                *self->op_,
-                *self->frame_,
-                utils::OK);
+                *self->op_, *self->frame_, utils::OK);
             delete self;
             return;
         }
@@ -264,10 +257,7 @@ class buffer_manager::page_write_task : public wf::io::uring_task
             offset);
     }
 
-    static bool do_perform(wf::io::uring_task *, bool after)
-    {
-        return after;
-    }
+    static bool do_perform(wf::io::uring_task *, bool after) { return after; }
 
     static void do_complete(void *owner, wf::io::async_task *base, void *result)
     {
@@ -305,21 +295,15 @@ class buffer_manager::page_write_task : public wf::io::uring_task
         switch (purpose_) {
         case purpose::victim_then_read:
             manager_->finish_victim_write(
-                *static_cast<buffer_fix_page_op *>(op_),
-                *frame_,
-                result);
+                *static_cast<buffer_fix_page_op *>(op_), *frame_, result);
             break;
         case purpose::flush_page:
             manager_->finish_flush_write(
-                *static_cast<buffer_flush_page_op *>(op_),
-                *frame_,
-                result);
+                *static_cast<buffer_flush_page_op *>(op_), *frame_, result);
             break;
         case purpose::checkpoint:
             manager_->finish_checkpoint_write(
-                *static_cast<buffer_checkpoint_op *>(op_),
-                *frame_,
-                result);
+                *static_cast<buffer_checkpoint_op *>(op_), *frame_, result);
             break;
         }
     }
@@ -782,36 +766,29 @@ buffer_manager::start_page_read(buffer_fix_page_op &op, buffer_frame &frame)
     return uring_service_->async_request(task);
 }
 
-wf::io::channel_task::status
-buffer_manager::start_victim_write_then_read(
+wf::io::channel_task::status buffer_manager::start_victim_write_then_read(
     buffer_fix_page_op &op,
     buffer_frame &frame)
 {
     page_write_task *task = new page_write_task(
-        this,
-        &op,
-        &frame,
-        page_write_task::purpose::victim_then_read);
+        this, &op, &frame, page_write_task::purpose::victim_then_read);
     return uring_service_->async_request(task);
 }
 
 wf::io::channel_task::status
-buffer_manager::start_flush_write(
-    buffer_flush_page_op &op,
-    buffer_frame &frame)
+buffer_manager::start_flush_write(buffer_flush_page_op &op, buffer_frame &frame)
 {
-    page_write_task *task =
-        new page_write_task(this, &op, &frame, page_write_task::purpose::flush_page);
+    page_write_task *task = new page_write_task(
+        this, &op, &frame, page_write_task::purpose::flush_page);
     return uring_service_->async_request(task);
 }
 
-wf::io::channel_task::status
-buffer_manager::start_checkpoint_write(
+wf::io::channel_task::status buffer_manager::start_checkpoint_write(
     buffer_checkpoint_op &op,
     buffer_frame &frame)
 {
-    page_write_task *task =
-        new page_write_task(this, &op, &frame, page_write_task::purpose::checkpoint);
+    page_write_task *task = new page_write_task(
+        this, &op, &frame, page_write_task::purpose::checkpoint);
     return uring_service_->async_request(task);
 }
 

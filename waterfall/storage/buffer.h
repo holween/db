@@ -141,10 +141,7 @@ class buffer_fix_page_op : public wf::io::async_task
     buffer_page_guard guard_;
 
   public:
-    buffer_fix_page_op(
-        int fd,
-        page_id_t page_id,
-        callback_type complete_func);
+    buffer_fix_page_op(int fd, page_id_t page_id, callback_type complete_func);
 
     int fd() const { return fd_; }
     page_id_t page_id() const { return page_id_; }
@@ -254,8 +251,8 @@ class buffer_manager
         buffer_checkpoint_op &op,
         buffer_frame &frame,
         error_info result);
-    wf::io::channel_task::status continue_async_checkpoint(
-        buffer_checkpoint_op &op);
+    wf::io::channel_task::status
+    continue_async_checkpoint(buffer_checkpoint_op &op);
 
   public:
     explicit buffer_manager(

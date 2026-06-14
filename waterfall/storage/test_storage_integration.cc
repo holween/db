@@ -284,8 +284,7 @@ class AsyncStorageIntegrationTest : public ::testing::Test
         ASSERT_NE(scheduler_, nullptr);
         ASSERT_NE(registry_->has_service<wf::io::reactor_service>(), nullptr);
         ASSERT_NE(
-            registry_->has_service<wf::io::system_timer_service>(),
-            nullptr);
+            registry_->has_service<wf::io::system_timer_service>(), nullptr);
         uring_service_ =
             registry_->use_service<wf::io::io_uring_service>(registry_.get());
         ASSERT_NE(uring_service_, nullptr);
@@ -314,10 +313,7 @@ class AsyncStorageIntegrationTest : public ::testing::Test
         wf::io::scheduler_service *scheduler;
         bool done = false;
 
-        async_fix(
-            wf::io::scheduler_service *s,
-            int fd,
-            page_id_t page_id)
+        async_fix(wf::io::scheduler_service *s, int fd, page_id_t page_id)
             : buffer_fix_page_op(fd, page_id, &async_fix::complete)
             , scheduler(s)
         {}
@@ -370,9 +366,7 @@ TEST_F(
     {
         buffer_manager manager(2, uring_service_);
         async_fix fix(scheduler_, file.fd(), page_id);
-        ASSERT_EQ(
-            manager.async_fix_page(fix),
-            wf::io::channel_task::not_done);
+        ASSERT_EQ(manager.async_fix_page(fix), wf::io::channel_task::not_done);
         run_until_stop();
         ASSERT_TRUE(fix.done);
         ASSERT_EQ(fix.result_, utils::OK);
