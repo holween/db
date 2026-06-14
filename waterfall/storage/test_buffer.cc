@@ -542,6 +542,59 @@ TEST_F(BufferAsyncTest, AsyncDirtyVictimIsWrittenBeforeEviction)
     expect_disk_page_byte(file.fd(), 1, 0x5a);
 }
 
+TEST_F(BufferAsyncTest, AsyncFlushRejectsPinnedDirtyFrame)
+{
+    temp_file file;
+    ASSERT_GE(file.fd(), 0);
+    buffer_manager manager(1, uring_service_);
+
+    async_fix page(scheduler_, file.fd(), 1);
+    ASSERT_EQ(
+        manager.async_fix_page(page),
+        wf::io::channel_task::not_done);
+    run_until_stop();
+    ASSERT_EQ(page.result_, utils::OK);
+
+    fill_page(page.data(), 0x44);
+    ASSERT_EQ(manager.mark_dirty(*page.frame()), utils::OK);
+
+    async_flush flush(nullptr, file.fd(), 1);
+    ASSERT_EQ(
+        manager.async_flush_page(flush),
+        wf::io::channel_task::done);
+    ASSERT_TRUE(flush.done);
+    EXPECT_EQ(flush.result_, utils::system_errors::system_EBUSY);
+    EXPECT_TRUE(page.frame()->is_dirty());
+    EXPECT_EQ(page.frame()->pin_count(), 1);
+}
+
+TEST_F(BufferAsyncTest, AsyncCheckpointRejectsPinnedDirtyFrame)
+{
+    temp_file file;
+    ASSERT_GE(file.fd(), 0);
+    buffer_manager manager(1, uring_service_);
+
+    async_fix page(scheduler_, file.fd(), 1);
+    ASSERT_EQ(
+        manager.async_fix_page(page),
+        wf::io::channel_task::not_done);
+    run_until_stop();
+    ASSERT_EQ(page.result_, utils::OK);
+
+    fill_page(page.data(), 0x55);
+    ASSERT_EQ(manager.mark_dirty(*page.frame()), utils::OK);
+
+    async_checkpoint checkpoint(nullptr);
+    ASSERT_EQ(
+        manager.async_checkpoint(checkpoint),
+        wf::io::channel_task::done);
+    ASSERT_TRUE(checkpoint.done);
+    EXPECT_EQ(checkpoint.result_, utils::system_errors::system_EBUSY);
+    EXPECT_EQ(checkpoint.flushed_pages(), 0);
+    EXPECT_TRUE(page.frame()->is_dirty());
+    EXPECT_EQ(page.frame()->pin_count(), 1);
+}
+
 TEST_F(BufferAsyncTest, AsyncFlushAndCheckpointWriteDirtyPages)
 {
     temp_file file;

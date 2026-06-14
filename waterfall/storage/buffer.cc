@@ -747,6 +747,11 @@ buffer_manager::async_flush_page(buffer_flush_page_op &op)
         complete_async(op, utils::OK);
         return wf::io::channel_task::done;
     }
+    if (frame->pin_count_ != 0) {
+        lock.unlock();
+        complete_async(op, utils::system_errors::system_EBUSY);
+        return wf::io::channel_task::done;
+    }
 
     if (frame->in_lru_) leave_lru(*frame);
     frame->state_ = buffer_frame::queue_state::fix;
@@ -915,6 +920,11 @@ buffer_manager::continue_async_checkpoint(buffer_checkpoint_op &op)
         if (frame->io_pending_) {
             pending = frame;
             continue;
+        }
+        if (frame->pin_count_ != 0) {
+            lock.unlock();
+            complete_async(op, utils::system_errors::system_EBUSY);
+            return wf::io::channel_task::done;
         }
         if (frame->in_lru_) leave_lru(*frame);
         frame->state_ = buffer_frame::queue_state::fix;

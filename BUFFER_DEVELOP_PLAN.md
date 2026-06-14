@@ -34,6 +34,7 @@
   - 正在异步读写的 frame 设置 `io_pending`，不进入 LRU，不作为 victim。
   - 同一 `<fd,page_id>` 正在加载时返回 `EBUSY`，当前版本不实现等待队列。
   - dirty victim 写回期间，旧页和目标页都会在页表中指向同一个 `io_pending` frame；写回失败删除目标占位并恢复旧页 LRU 状态。
+  - 异步 `flush_page` 和 `checkpoint` 只写回 `pin_count == 0` 的 dirty frame；live pinned dirty frame 返回 `EBUSY`。
   - I/O 完成回调持有 buffer mutex 后更新页表、LRU、dirty、pin count。
 - 内存分配：
   - `buffer_frame` 使用 `mmap(MAP_PRIVATE | MAP_ANONYMOUS)` 分配 `kPageSize`。
@@ -57,6 +58,7 @@
   - 同一页面加载中重复异步 fix 返回 `EBUSY`。
   - dirty victim 异步写回期间重复请求目标页返回 `EBUSY`，写回后再淘汰。
   - 异步 `flush_page` 和 `checkpoint(max_pages)`。
+  - 异步 flush/checkpoint 遇到 pinned dirty frame 返回 `EBUSY`，避免写回期间页面仍被 guard 修改。
 - 异步测试启动 `service_registry + thread_pool + scheduler + reactor + io_uring_service`。
   当前环境若禁止 `io_uring_queue_init`，异步用例会跳过，避免触发服务初始化断言。
 - 集成测试继续验证 buffer 返回的页面内存可承载 `heap_page` 记录并持久化。

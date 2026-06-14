@@ -64,6 +64,11 @@ idle frame；idle 为空时选择 LRU 队尾 victim。dirty victim 在替换前�
 同一 \texttt{<fd,page\_id>} 正在加载时，当前版本直接返回 \texttt{EBUSY}，
 不维护等待队列。
 
+异步 \texttt{flush} 和 \texttt{checkpoint} 只写回 \texttt{pin\_count == 0} 的
+dirty frame。仍被 guard pin 住的 dirty frame 可能被调用方继续修改，不能直接把
+frame 内存提交给内核异步写；当前版本对这种 live pinned frame 返回 \texttt{EBUSY}，
+由调用方在 unfix 后重试。
+
 \subsection{I/O 语义}
 
 buffer 内部使用 \texttt{page\_read\_task} 和 \texttt{page\_write\_task}
@@ -87,6 +92,7 @@ buffer 内部使用 \texttt{page\_read\_task} 和 \texttt{page\_write\_task}
   \item 同步兼容 \texttt{checkpoint()} 的完整和分批刷页语义。
   \item 异步 \texttt{fix} 未命中短读补零、命中同一 frame、加载中重复 fix 返回 \texttt{EBUSY}。
   \item dirty victim 异步写回后再淘汰、异步 flush 和异步 checkpoint。
+  \item 异步 flush/checkpoint 遇到 pinned dirty frame 返回 \texttt{EBUSY}。
 \end{itemize}
 
 异步测试在运行前探测 \texttt{io\_uring\_queue\_init}；如果当前内核或沙箱禁止
