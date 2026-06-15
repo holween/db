@@ -182,9 +182,8 @@ TEST_F(UringServiceTest, MultiThreadedEnvironment)
 
     // 创建多个操作
     for (int i = 0; i < num_operations; ++i) {
-        operations.push_back(
-            std::make_unique<MultiThreadedUringOp>(
-                scheduler_, &completed_operations));
+        operations.push_back(std::make_unique<MultiThreadedUringOp>(
+            scheduler_, &completed_operations));
     }
 
     // 提交所有操作
