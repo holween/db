@@ -23,7 +23,9 @@ namespace wf::storage {
 class segment_bitmap
 {
   private:
-    roaring_bitmap_t *bitmap_; // 页面位图
+    // 页面位图，来自 <roaring/roaring.h> 库
+    // 实现中增删查改和其他能力都调用该库的函数
+    roaring_bitmap_t *bitmap_; 
     void reset(roaring_bitmap_t *bitmap);
 
   public:
@@ -43,6 +45,7 @@ class segment_bitmap
     std::vector<page_id_t> pages() const;
 
     utils::char_slice
+    // 序列化，把 bitmap 写成一段 char_slice
     serialize_to_slice(error_info &error, utils::object_arena &arena);
     error_info deserialize_from_slice(const utils::char_slice &slice);
 };
