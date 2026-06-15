@@ -2,7 +2,7 @@
 
 本页文档对应 \texttt{waterfall/storage/test\_storage\_integration.cc}。
 当前集成测试验证已交付的 storage 能力可以在同一模块内协作，包括
-page、segment、superblock，以及 buffer manager 提供的同步文件页缓存。
+page、segment、superblock，以及 buffer manager 提供的文件页缓存。
 本轮仍不引入恢复协议或页面分配器。
 
 \subsection{测试覆盖}
@@ -24,12 +24,13 @@ page、segment、superblock，以及 buffer manager 提供的同步文件页缓�
         由 \texttt{segment\_bitmap} 记录页面 ID，使用 \texttt{buffer\_manager}
         fix 对应文件页，在返回内存上构造 \texttt{heap\_page} 并插入记录；
         标记 dirty 并 checkpoint 后，用新的 buffer manager 重新读入页面，
-        验证记录内容可读回。
+        验证记录内容可读回。当前用例仍通过同步兼容接口驱动；buffer 的任务书主路径
+        是 \texttt{io\_uring\_service} 异步 I/O。
 \end{itemize}
 
 \subsection{构建接入}
 
 \texttt{test\_storage\_integration} 已接入
 \texttt{waterfall/storage/Makefile} 的 \texttt{PROGRAMS}，链接
-\texttt{-lstorage -lutils -lroaring -lcrc32c}。该测试属于 storage 模块测试，
+\texttt{-lstorage -lio -lutils -lroaring -lcrc32c -luring}。该测试属于 storage 模块测试，
 随 \texttt{waterfall/storage} 目录的 \texttt{make test} 一起运行。

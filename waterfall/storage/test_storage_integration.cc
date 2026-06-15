@@ -12,6 +12,14 @@
 #include <unistd.h>
 
 #include <gtest/gtest.h>
+#include <liburing.h>
+#include <waterfall/io/error.h>
+#include <waterfall/io/reactor.h>
+#include <waterfall/io/scheduler.h>
+#include <waterfall/io/service.h>
+#include <waterfall/io/thread_pool.h>
+#include <waterfall/io/timer.h>
+#include <waterfall/io/uring.h>
 
 #include "buffer.h"
 #include "page_clustered.h"
@@ -248,6 +256,146 @@ TEST_F(StorageIntegrationTest, BufferBacksSegmentPageAndPersistsHeapRecord)
     page_offset_t record_offset = restored.get_record(0);
     ASSERT_NE(record_offset, 0);
     expect_tuple_at(reloaded.data(), record_offset, "row:031", "buffered");
+}
+
+class AsyncStorageIntegrationTest : public ::testing::Test
+{
+  protected:
+    void SetUp() override
+    {
+        registry_ = std::make_unique<wf::io::service_registry>();
+        thread_pool_ = registry_->use_service<wf::io::thread_pool>();
+        ASSERT_NE(thread_pool_, nullptr);
+        scheduler_ =
+            registry_->use_service<wf::io::scheduler_service>(registry_.get());
+        ASSERT_NE(scheduler_, nullptr);
+        ASSERT_NE(registry_->has_service<wf::io::reactor_service>(), nullptr);
+        ASSERT_NE(
+            registry_->has_service<wf::io::system_timer_service>(), nullptr);
+        uring_service_ =
+            registry_->use_service<wf::io::io_uring_service>(registry_.get());
+        ASSERT_NE(uring_service_, nullptr);
+        if (!uring_service_->is_available()) {
+            GTEST_SKIP() << "io_uring is unavailable in this environment: "
+                         << uring_service_->init_errno();
+        }
+    }
+
+    void TearDown() override
+    {
+        if (registry_) {
+            registry_->shutdown_services();
+            registry_.reset();
+        }
+    }
+
+    void run_until_stop()
+    {
+        scheduler_->restart();
+        for (unsigned short i = 0; i < 2; ++i)
+            ASSERT_EQ(
+                thread_pool_->execute([this, i]() { scheduler_->run(i); }),
+                utils::OK);
+        thread_pool_->join_all();
+    }
+
+    struct async_fix : buffer_fix_page_op
+    {
+        wf::io::scheduler_service *scheduler;
+        bool done = false;
+
+        async_fix(wf::io::scheduler_service *s, int fd, page_id_t page_id)
+            : buffer_fix_page_op(fd, page_id, &async_fix::complete)
+            , scheduler(s)
+        {}
+
+        static void complete(void *, wf::io::async_task *base, void *result)
+        {
+            async_fix *self = static_cast<async_fix *>(base);
+            self->result_ = wf::io::ptr_to_info(result);
+            self->done = true;
+            self->scheduler->stop();
+        }
+    };
+
+    struct async_checkpoint : buffer_checkpoint_op
+    {
+        wf::io::scheduler_service *scheduler;
+        bool done = false;
+
+        async_checkpoint(wf::io::scheduler_service *s)
+            : buffer_checkpoint_op(&async_checkpoint::complete)
+            , scheduler(s)
+        {}
+
+        static void complete(void *, wf::io::async_task *base, void *result)
+        {
+            async_checkpoint *self = static_cast<async_checkpoint *>(base);
+            self->result_ = wf::io::ptr_to_info(result);
+            self->done = true;
+            self->scheduler->stop();
+        }
+    };
+
+    std::unique_ptr<wf::io::service_registry> registry_;
+    wf::io::scheduler_service *scheduler_ = nullptr;
+    wf::io::thread_pool *thread_pool_ = nullptr;
+    wf::io::io_uring_service *uring_service_ = nullptr;
+};
+
+TEST_F(
+    AsyncStorageIntegrationTest,
+    AsyncBufferPersistsHeapRecordThroughCheckpoint)
+{
+    temp_file file;
+    ASSERT_GE(file.fd(), 0);
+    constexpr page_id_t page_id = 41;
+
+    segment_bitmap segment;
+    segment.add_page(page_id);
+
+    {
+        buffer_manager manager(2, uring_service_);
+        async_fix fix(scheduler_, file.fd(), page_id);
+        ASSERT_EQ(manager.async_fix_page(fix), wf::io::channel_task::not_done);
+        run_until_stop();
+        ASSERT_TRUE(fix.done);
+        ASSERT_EQ(fix.result_, utils::OK);
+
+        heap_page page(fix.data());
+        page.initialize_page();
+
+        wf::utils::object_arena arena;
+        ASSERT_EQ(
+            page.insert_record(0, make_tuple(arena, "row:041", "async")),
+            utils::OK);
+        ASSERT_EQ(manager.mark_dirty(*fix.frame()), utils::OK);
+        fix.guard().reset();
+
+        async_checkpoint checkpoint(scheduler_);
+        ASSERT_EQ(
+            manager.async_checkpoint(checkpoint),
+            wf::io::channel_task::not_done);
+        run_until_stop();
+        ASSERT_TRUE(checkpoint.done);
+        ASSERT_EQ(checkpoint.result_, utils::OK);
+        EXPECT_EQ(checkpoint.flushed_pages(), 1);
+    }
+
+    buffer_manager reloaded_manager(1, uring_service_);
+    async_fix reloaded(scheduler_, file.fd(), page_id);
+    ASSERT_EQ(
+        reloaded_manager.async_fix_page(reloaded),
+        wf::io::channel_task::not_done);
+    run_until_stop();
+    ASSERT_TRUE(reloaded.done);
+    ASSERT_EQ(reloaded.result_, utils::OK);
+    ASSERT_TRUE(segment.contains(page_id));
+
+    heap_page restored(reloaded.data());
+    page_offset_t record_offset = restored.get_record(0);
+    ASSERT_NE(record_offset, 0);
+    expect_tuple_at(reloaded.data(), record_offset, "row:041", "async");
 }
 
 } // namespace wf::storage

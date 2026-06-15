@@ -42,6 +42,10 @@ class UringServiceTest : public ::testing::Test
         io_uring_service *us =
             registry_->use_service<io_uring_service>(registry_.get());
         ASSERT_NE(us, nullptr);
+        if (!us->is_available()) {
+            GTEST_SKIP() << "io_uring is unavailable in this environment: "
+                         << us->init_errno();
+        }
         uring_service_ = us;
     }
 
@@ -178,9 +182,8 @@ TEST_F(UringServiceTest, MultiThreadedEnvironment)
 
     // 创建多个操作
     for (int i = 0; i < num_operations; ++i) {
-        operations.push_back(
-            std::make_unique<MultiThreadedUringOp>(
-                scheduler_, &completed_operations));
+        operations.push_back(std::make_unique<MultiThreadedUringOp>(
+            scheduler_, &completed_operations));
     }
 
     // 提交所有操作

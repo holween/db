@@ -8,6 +8,6 @@
 #
 override SUBDIRS := meta/ utils/ io/ storage/
 
-storage/: utils/
+storage/: io/ utils/
 
 include $(SOURCE_DIR)/rules/subdir.mk

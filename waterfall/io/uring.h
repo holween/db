@@ -66,22 +66,25 @@ class io_uring_service : public service_base
     static const int submit_batch_size = 128;
 
   private:
-    scheduler_service *scheduler_;       // 指向调度器
-    reactor_service *reactor_;           // 指向reactor
-    std::mutex mutex_;                   // 全局互斥锁
-    struct io_uring ring_;               // io_uring结构体
-    submit_sqes_op submit_sqes_op_;      // 提交操作，用于延时提交
-    reactor_channel *event_channel_;     // 事件通道
+    scheduler_service *scheduler_;   // 指向调度器
+    reactor_service *reactor_;       // 指向reactor
+    std::mutex mutex_;               // 全局互斥锁
+    struct io_uring ring_;           // io_uring结构体
+    submit_sqes_op submit_sqes_op_;  // 提交操作，用于延时提交
+    reactor_channel *event_channel_; // 事件通道
     std::atomic<long> outstanding_work_; // 未完成sqe数目，包括取消的请求
-    int pending_sqes_;                   // 用户分配了，但并未提交的sqe数量
-    int event_fd_;                       // 注册到reactor上的事件
-    bool pending_submit_sqes_op_;        // 提交任务是否被调度
-    bool shutdown_;                      // 服务关闭标志
+    int pending_sqes_; // 用户分配了，但并未提交的sqe数量
+    int event_fd_;     // 注册到reactor上的事件
+    int init_errno_;   // 初始化失败时保存errno
+    bool pending_submit_sqes_op_; // 提交任务是否被调度
+    bool shutdown_;               // 服务关闭标志
 
   public:
     io_uring_service(service_registry *registry);
     ~io_uring_service();
     void shutdown();
+    bool is_available() const noexcept { return init_errno_ == 0; }
+    int init_errno() const noexcept { return init_errno_; }
 
     channel_task::status async_request(uring_task *op);
     void harvest(task_queue &ops);

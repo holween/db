@@ -6,6 +6,8 @@
 // @author niexw
 // @email niexiaowen@uestc.edu.cn
 //
+#include <cerrno>
+#include <cstring>
 #include <sys/eventfd.h>
 #include "uring.h"
 #include "reactor.h"
@@ -31,6 +33,7 @@ io_uring_service::io_uring_service(service_registry *registry)
     , outstanding_work_(0)
     , pending_sqes_(0)
     , event_fd_(-1)
+    , init_errno_(0)
     , pending_submit_sqes_op_(false)
     , shutdown_(false)
 {
@@ -92,21 +95,43 @@ class io_uring_service::event_fd_read_op : public channel_task
 
 void io_uring_service::init_ring()
 {
+    ::memset(&ring_, 0, sizeof(ring_));
+    ring_.ring_fd = -1;
+
     // 初始化uring结构
     int ret = ::io_uring_queue_init(ring_size, &ring_, 0);
-    assert(ret == 0);
+    if (ret != 0) {
+        init_errno_ = ret < 0 ? -ret : ret;
+        return;
+    }
+
     // 创建eventfd，非阻塞
     event_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    assert(event_fd_ >= 0);
+    if (event_fd_ < 0) {
+        init_errno_ = errno;
+        ::io_uring_queue_exit(&ring_);
+        ring_.ring_fd = -1;
+        return;
+    }
+
     // 关联eventfd
     ret = ::io_uring_register_eventfd(&ring_, event_fd_);
-    assert(ret == 0);
+    if (ret != 0) {
+        init_errno_ = ret < 0 ? -ret : ret;
+        ::close(event_fd_);
+        event_fd_ = -1;
+        ::io_uring_queue_exit(&ring_);
+        ring_.ring_fd = -1;
+        return;
+    }
+
     // 注册到reactor
     reactor_->register_internal_descriptor(
         reactor_op_types::read_op,
         event_fd_,
         event_channel_,
         new event_fd_read_op(this));
+    init_errno_ = 0;
 }
 
 void io_uring_service::harvest(task_queue &ops)
@@ -133,6 +158,12 @@ void io_uring_service::harvest(task_queue &ops)
 
 channel_task::status io_uring_service::async_request(uring_task *op)
 {
+    if (!is_available()) {
+        op->result_ = utils::system_error(init_errno_ ? init_errno_ : ENODEV);
+        op->complete(this, info_to_ptr(op->result_));
+        return channel_task::done;
+    }
+
     // 限制异步请求数量，保留一半作为cancel
     if (outstanding_work_ >= ring_size / 2) {
         op->result_ = utils::system_errors::system_ENOBUFS;
@@ -234,7 +265,7 @@ void io_uring_service::submit_sqes_op::do_complete(
 
 void io_uring_service::cancel_ops(uring_task *op)
 {
-    if (op == nullptr) return;
+    if (op == nullptr || !is_available()) return;
     std::unique_lock<std::mutex> lock(mutex_);
     ::io_uring_sqe *sqe = get_sqe();
     ::io_uring_prep_cancel(sqe, op, 0);
@@ -247,11 +278,14 @@ void io_uring_service::shutdown()
     shutdown_ = true;
     lock.unlock();
 
+    if (!is_available()) return;
     cancel_all(); // 等待取消完成
 }
 
 void io_uring_service::cancel_all()
 {
+    if (!is_available()) return;
+
     // 利用IORING_ASYNC_CANCEL_ALL标志，取消所有请求
     struct io_uring_sqe *sqe = get_sqe();
     // sqe指向nullptr，cqe侧返回的ptr也为空

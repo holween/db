@@ -36,10 +36,11 @@ test_segment_LOCAL_LIBS := -lstorage -lutils
 test_segment_SYSTEM_LIBS := -lroaring
 
 test_buffer_SOURCES := test_buffer.cc
-test_buffer_LOCAL_LIBS := -lstorage -lutils
+test_buffer_LOCAL_LIBS := -lstorage -lio -lutils
+test_buffer_SYSTEM_LIBS := -luring
 
 test_storage_integration_SOURCES := test_storage_integration.cc
-test_storage_integration_LOCAL_LIBS := -lstorage -lutils
-test_storage_integration_SYSTEM_LIBS := -lroaring -lcrc32c
+test_storage_integration_LOCAL_LIBS := -lstorage -lio -lutils
+test_storage_integration_SYSTEM_LIBS := -lroaring -lcrc32c -luring
 
 include $(SOURCE_DIR)/rules/program.mk
