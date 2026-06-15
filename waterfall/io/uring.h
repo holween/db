@@ -75,6 +75,7 @@ class io_uring_service : public service_base
     std::atomic<long> outstanding_work_; // 未完成sqe数目，包括取消的请求
     int pending_sqes_;                   // 用户分配了，但并未提交的sqe数量
     int event_fd_;                       // 注册到reactor上的事件
+    int init_errno_;                     // 初始化失败时保存errno
     bool pending_submit_sqes_op_;        // 提交任务是否被调度
     bool shutdown_;                      // 服务关闭标志
 
@@ -82,6 +83,8 @@ class io_uring_service : public service_base
     io_uring_service(service_registry *registry);
     ~io_uring_service();
     void shutdown();
+    bool is_available() const noexcept { return init_errno_ == 0; }
+    int init_errno() const noexcept { return init_errno_; }
 
     channel_task::status async_request(uring_task *op);
     void harvest(task_queue &ops);

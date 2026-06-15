@@ -98,16 +98,6 @@ void expect_tombstone(unsigned char *page_buffer, page_offset_t record_offset)
     EXPECT_TRUE(record.is_tomstone());
 }
 
-bool io_uring_available()
-{
-    ::io_uring ring;
-    int ret =
-        ::io_uring_queue_init(wf::io::io_uring_service::ring_size, &ring, 0);
-    if (ret != 0) return false;
-    ::io_uring_queue_exit(&ring);
-    return true;
-}
-
 } // namespace
 
 class StorageIntegrationTest : public ::testing::Test
@@ -273,9 +263,6 @@ class AsyncStorageIntegrationTest : public ::testing::Test
   protected:
     void SetUp() override
     {
-        if (!io_uring_available())
-            GTEST_SKIP() << "io_uring is unavailable in this environment";
-
         registry_ = std::make_unique<wf::io::service_registry>();
         thread_pool_ = registry_->use_service<wf::io::thread_pool>();
         ASSERT_NE(thread_pool_, nullptr);
@@ -288,6 +275,10 @@ class AsyncStorageIntegrationTest : public ::testing::Test
         uring_service_ =
             registry_->use_service<wf::io::io_uring_service>(registry_.get());
         ASSERT_NE(uring_service_, nullptr);
+        if (!uring_service_->is_available()) {
+            GTEST_SKIP() << "io_uring is unavailable in this environment: "
+                         << uring_service_->init_errno();
+        }
     }
 
     void TearDown() override

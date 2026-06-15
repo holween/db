@@ -42,6 +42,10 @@ class UringServiceTest : public ::testing::Test
         io_uring_service *us =
             registry_->use_service<io_uring_service>(registry_.get());
         ASSERT_NE(us, nullptr);
+        if (!us->is_available()) {
+            GTEST_SKIP() << "io_uring is unavailable in this environment: "
+                         << us->init_errno();
+        }
         uring_service_ = us;
     }
 
