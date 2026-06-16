@@ -46,9 +46,9 @@ class buffer_frame
     // 枚举值不会泄漏到外层作用域，必须写 queue_state::idle
     enum class queue_state
     {
-        idle, 
-        fix,  // 表示页面已固定在内存中
-        lru,  
+        idle,
+        fix, // 表示页面已固定在内存中
+        lru,
     };
 
   private:
@@ -213,8 +213,9 @@ class buffer_manager
 
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<buffer_frame>> frames_;
-    std::list<buffer_frame *> idle_list_;// 空闲 frame
-    std::list<buffer_frame *> lru_list_; // 可淘汰的已缓存文件页，队头 MRU，队尾 LRU
+    std::list<buffer_frame *> idle_list_; // 空闲 frame
+    std::list<buffer_frame *>
+        lru_list_; // 可淘汰的已缓存文件页，队头 MRU，队尾 LRU
     std::list<buffer_frame *> dirty_list_; // 脏页队列
     std::unordered_map<buffer_page_id, frame_table_entry, buffer_page_id_hash>
         frame_table_;

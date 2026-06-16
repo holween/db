@@ -25,7 +25,7 @@ class segment_bitmap
   private:
     // 页面位图，来自 <roaring/roaring.h> 库
     // 实现中增删查改和其他能力都调用该库的函数
-    roaring_bitmap_t *bitmap_; 
+    roaring_bitmap_t *bitmap_;
     void reset(roaring_bitmap_t *bitmap);
 
   public:
