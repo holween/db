@@ -79,6 +79,7 @@ class page_slots
     unsigned char *page_; // 指向页面
 
   public:
+    // 成员变量名(初始值)
     page_slots(unsigned char *page)
         : page_(page)
     {}

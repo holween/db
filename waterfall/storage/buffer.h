@@ -22,6 +22,7 @@
 
 namespace wf::storage {
 
+// 用 <fd, page_id> 唯一定位一个文件页
 struct buffer_page_id
 {
     int fd = -1;
@@ -41,10 +42,12 @@ struct buffer_page_id_hash
 class buffer_frame
 {
   public:
+    // C++11 的“强类型枚举”
+    // 枚举值不会泄漏到外层作用域，必须写 queue_state::idle
     enum class queue_state
     {
         idle,
-        fix,
+        fix, // 表示页面已固定在内存中
         lru,
     };
 
@@ -58,7 +61,7 @@ class buffer_frame
     bool has_page_id_ = false;
     bool memory_page_ = false;
     bool dirty_ = false;
-    bool io_pending_ = false;
+    bool io_pending_ = false; // true表示正在进行异步IO
     size_t pin_count_ = 0;
     queue_state state_ = queue_state::idle;
     std::shared_mutex latch_;
@@ -93,9 +96,11 @@ class buffer_frame
 
 class buffer_manager;
 
+// 管理 fix 页面，析构时自动 unfix
 class buffer_page_guard
 {
   private:
+    // 允许 buffer_manager 访问当前类的 private 和 protected 成员。
     friend class buffer_manager;
 
     buffer_manager *manager_ = nullptr;
@@ -133,6 +138,7 @@ class buffer_page_guard
     }
 };
 
+// public 表示公有继承：父类里 public 的接口，在子类里仍然是 public。
 class buffer_fix_page_op : public wf::io::async_task
 {
   private:
@@ -207,9 +213,10 @@ class buffer_manager
 
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<buffer_frame>> frames_;
-    std::list<buffer_frame *> idle_list_;
-    std::list<buffer_frame *> lru_list_;
-    std::list<buffer_frame *> dirty_list_;
+    std::list<buffer_frame *> idle_list_; // 空闲 frame
+    std::list<buffer_frame *>
+        lru_list_; // 可淘汰的已缓存文件页，队头 MRU，队尾 LRU
+    std::list<buffer_frame *> dirty_list_; // 脏页队列
     std::unordered_map<buffer_page_id, frame_table_entry, buffer_page_id_hash>
         frame_table_;
     wf::io::io_uring_service *uring_service_ = nullptr;
@@ -277,6 +284,7 @@ class buffer_manager
     error_info flush_page(int fd, page_id_t page_id);
     error_info checkpoint(size_t max_pages = 0);
 
+    // 异步IO
     wf::io::channel_task::status async_fix_page(buffer_fix_page_op &op);
     wf::io::channel_task::status async_flush_page(buffer_flush_page_op &op);
     wf::io::channel_task::status async_checkpoint(buffer_checkpoint_op &op);

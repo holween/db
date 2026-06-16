@@ -299,7 +299,8 @@ error_info physical_record::required_size(
     // version
     if (header & kRecordHeaderVersioned) size += sizeof(schema::scn_t);
 
-    // 对齐8B
+    // 对齐8B，向上对齐到 kRecordAlignment 的倍数
+    // 等价于 size=((size+kRecordAlignment-1)/kRecordAlignment)*kRecordAlignment
     size = (size + kRecordAlignment - 1) & ~(kRecordAlignment - 1);
 
     return utils::OK;

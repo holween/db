@@ -104,7 +104,9 @@ std::vector<page_id_t> segment_bitmap::pages() const
     size_t cardinality = ::roaring_bitmap_get_cardinality(bitmap_);
     if (cardinality == 0) { return result; }
 
+    // vector初始化，长度为cardinality
     std::vector<uint32_t> values(cardinality);
+    // values.data() 返回 vector 底层连续内存的首地址，类型是 uint32_t*
     ::roaring_bitmap_to_uint32_array(bitmap_, values.data());
 
     result.reserve(cardinality);
@@ -161,6 +163,7 @@ segment_bitmap::deserialize_from_slice(const utils::char_slice &slice)
 
 size_t superblock::current_index() const
 {
+    // 该函数返回最新的可用版本索引
     const bool first_valid = entries_[0].valid;
     const bool second_valid = entries_[1].valid;
 
@@ -201,18 +204,19 @@ error_info superblock::update(
 
     size_t target_index = active_index == 0 ? 1 : 0;
     superblock_entry *target = &entries_[target_index];
-    target->valid = false;
+    target->valid = false; // 先置为 false
     target->version = next_version;
 
     if (new_payload.empty()) {
         target->payload.clear();
     } else {
         char *buffer = arena.allocate(new_payload.size());
+        // memcpy函数需要保证传入的两个地址段复制时无重叠
         ::memcpy(buffer, new_payload.data(), new_payload.size());
         target->payload = utils::char_slice(buffer, new_payload.size());
     }
 
-    target->valid = true;
+    target->valid = true; // 完成更新，置为 true
     return utils::OK;
 }
 
@@ -221,6 +225,7 @@ const utils::char_slice &superblock::payload() const
     static const utils::char_slice empty_payload;
     const superblock_entry *active = current();
     if (active == nullptr) { return empty_payload; }
+    // 返回当前激活的序列化数据
     return active->payload;
 }
 

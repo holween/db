@@ -46,6 +46,7 @@ page_header_t::page_header_t()
 page_offset_t *page_slots::slots_begin()
 {
     page_header_t *header = reinterpret_cast<page_header_t *>(page_);
+    // slots[0],slots[1],...,slots[n],页尾
     return slots_end(page_) - header->get_num_records();
 }
 
@@ -62,29 +63,37 @@ page_offset_t page_slots::get_slot(unsigned short index) const
     const page_header_t *header =
         reinterpret_cast<const page_header_t *>(page_);
     if (index >= header->get_num_records()) return 0;
+    // ptr[index] 等价于 *(ptr + index)，会按指针元素类型自动缩放
     return slots_begin()[index];
 }
 
 error_info page_slots::append_slot(page_offset_t record)
 {
     page_header_t *header = reinterpret_cast<page_header_t *>(page_);
+    // 在slots[n] 后面追加，已有slots的物理地址向页头移动2Byte，但是逻辑索引不变
     return insert_slot(header->get_num_records(), record);
 }
 
 error_info page_slots::insert_slot(unsigned short index, page_offset_t record)
 {
+    // 把 page_ 指向的原始字节内存，当作 page_header_t 来解释
+    // reinterpret_cast：C++的“底层类型重新解释”
     page_header_t *header = reinterpret_cast<page_header_t *>(page_);
     unsigned short num_records = header->get_num_records();
     if (index > num_records) return utils::system_errors::system_EINVAL;
 
     page_offset_t *begin = slots_begin();
+    // static_cast：较安全、明确的类型转换
     size_t slot_begin_offset =
         static_cast<size_t>(reinterpret_cast<unsigned char *>(begin) - page_);
     size_t required_offset =
         static_cast<size_t>(header->get_free_space()) + sizeof(page_offset_t);
+    // 确认 record 区和 slot 区不会撞上
     if (slot_begin_offset < required_offset)
         return utils::system_errors::system_ENOSPC;
     page_offset_t *new_begin = begin - 1;
+    // memmove(目标地址, 源地址, 字节数)，将源地址的对应大小内存移动到新地址
+    // 这里是把index之前的都向页头移动2B
     ::memmove(
         new_begin, begin, static_cast<size_t>(index) * sizeof(page_offset_t));
     ::memmove(
@@ -103,8 +112,7 @@ error_info page_slots::remove_slot(unsigned short index)
     if (index >= num_records) return utils::system_errors::system_EINVAL;
 
     page_offset_t *begin = slots_begin();
-    // Shift slots before the removed one one position towards page end,
-    // then decrement num_records so slots_begin() moves accordingly.
+    // 将移除的槽位之前的位置向页面末尾移动一个位置，这样会直接覆写需要移除的位置
     ::memmove(
         begin + 1, begin, static_cast<size_t>(index) * sizeof(page_offset_t));
 
@@ -137,6 +145,7 @@ error_info page_base::write_record(
     page_offset_t &record_offset)
 {
     page_header_t *page_header = header();
+    // 初始化为 0，接下来传引用进去会赋值
     size_t record_size = 0;
     error_info err =
         physical_record::required_size(record_header, tuple, record_size);
