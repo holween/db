@@ -376,10 +376,14 @@ buffer_manager::fix_page(int fd, page_id_t page_id, buffer_page_guard &guard)
 
     std::lock_guard<std::mutex> lock(mutex_);
     buffer_page_id id{fd, page_id};
+    // 在frame中寻找绑定了这个页面的frame
     auto found = frame_table_.find(id);
     if (found != frame_table_.end()) {
+        // 命中逻辑
         buffer_frame *frame = found->second.frame;
+        // 如果正在IO，返回EBUSY
         if (frame->io_pending_) return utils::system_errors::system_EBUSY;
+        // 如果位于LRU中，移除LRU
         if (frame->in_lru_) leave_lru(*frame);
         frame->state_ = buffer_frame::queue_state::fix;
         ++frame->pin_count_;
@@ -450,6 +454,7 @@ error_info buffer_manager::flush_page(int fd, page_id_t page_id)
     return flush_frame(*found->second.frame);
 }
 
+// 将数目在 max_pages 以内的脏页写回
 error_info buffer_manager::checkpoint(size_t max_pages)
 {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -466,6 +471,7 @@ error_info buffer_manager::checkpoint(size_t max_pages)
     return utils::OK;
 }
 
+// 给即将加载的新页面找一个可用的 frame
 error_info buffer_manager::acquire_frame(buffer_frame *&frame)
 {
     if (!idle_list_.empty()) {
@@ -477,7 +483,9 @@ error_info buffer_manager::acquire_frame(buffer_frame *&frame)
 
     if (lru_list_.empty()) return utils::system_errors::system_ENOSPC;
 
+    // 淘汰最近最少使用的页面
     frame = lru_list_.back();
+    // 写回磁盘
     error_info err = flush_frame(*frame);
     if (err != utils::OK) return err;
 
@@ -490,15 +498,17 @@ error_info buffer_manager::acquire_frame(buffer_frame *&frame)
     return utils::OK;
 }
 
+// 把磁盘文件里的指定 page 读到某个 buffer frame 的内存里
 error_info
 buffer_manager::read_page(int fd, page_id_t page_id, buffer_frame &frame)
 {
     if (frame.data() == nullptr) return utils::system_errors::system_ENOMEM;
-    frame.reset_page();
+    frame.reset_page(); // 清零 frame
     size_t bytes_read = 0;
-    off_t offset = page_offset(page_id);
+    off_t offset = page_offset(page_id); // page_id * kPageSize
 
     while (bytes_read < kPageSize) {
+        // 使用 pread 读指定偏移量
         ssize_t rc = ::pread(
             fd,
             frame.data() + bytes_read,
@@ -508,15 +518,17 @@ buffer_manager::read_page(int fd, page_id_t page_id, buffer_frame &frame)
             if (errno == EINTR) continue;
             return errno_error();
         }
-        if (rc == 0) break;
+        if (rc == 0) break; // 遇到 EOF 就停止
         bytes_read += static_cast<size_t>(rc);
     }
 
+    // 没读到的部分补 0 到 kPageSize 大小
     if (bytes_read < kPageSize)
         ::memset(frame.data() + bytes_read, 0, kPageSize - bytes_read);
     return utils::OK;
 }
 
+// 把 buffer frame 的内存里的数据写回对应的磁盘文件
 error_info buffer_manager::write_page(buffer_frame &frame)
 {
     if (!frame.has_page_id_) return utils::system_errors::system_EINVAL;
@@ -540,9 +552,11 @@ error_info buffer_manager::write_page(buffer_frame &frame)
     return utils::OK;
 }
 
+// 尝试把内存里的脏页数据写回对应的磁盘文件
 error_info buffer_manager::flush_frame(buffer_frame &frame)
 {
-    if (!frame.dirty_) return utils::OK;
+    if (!frame.dirty_) return utils::OK; // 不是脏页，直接返回
+    // 正在IO，直接返回
     if (frame.io_pending_) return utils::system_errors::system_EBUSY;
     error_info err = write_page(frame);
     if (err != utils::OK) return err;
@@ -551,6 +565,7 @@ error_info buffer_manager::flush_frame(buffer_frame &frame)
     return utils::OK;
 }
 
+// 将页面绑定到对应的frame中
 void buffer_manager::bind_frame(buffer_frame &frame, int fd, page_id_t page_id)
 {
     frame.page_id_ = buffer_page_id{fd, page_id};
@@ -559,6 +574,7 @@ void buffer_manager::bind_frame(buffer_frame &frame, int fd, page_id_t page_id)
     frame.dirty_ = false;
 }
 
+// 将页面设置为可用
 void buffer_manager::make_idle(buffer_frame &frame)
 {
     leave_lru(frame);
@@ -628,6 +644,7 @@ void buffer_manager::complete_async(wf::io::async_task &op, error_info result)
     op.complete(this, wf::io::info_to_ptr(result));
 }
 
+// 异步固定页面
 wf::io::channel_task::status
 buffer_manager::async_fix_page(buffer_fix_page_op &op)
 {
@@ -644,8 +661,10 @@ buffer_manager::async_fix_page(buffer_fix_page_op &op)
     std::unique_lock<std::mutex> lock(mutex_);
     buffer_page_id id{op.fd(), op.page_id()};
     auto found = frame_table_.find(id);
+    // 在内存中时不需要异步 I/O
     if (found != frame_table_.end()) {
         buffer_frame *frame = found->second.frame;
+        // 判断是否正在写，是则返回 EBUSY 退出
         if (frame->io_pending_) {
             lock.unlock();
             complete_async(op, utils::system_errors::system_EBUSY);
@@ -664,13 +683,16 @@ buffer_manager::async_fix_page(buffer_fix_page_op &op)
     if (!idle_list_.empty()) {
         frame = idle_list_.front();
         idle_list_.pop_front();
+        // 先绑定
         bind_frame(*frame, op.fd(), op.page_id());
         frame->pin_count_ = 0;
         frame->state_ = buffer_frame::queue_state::fix;
+        // 设置IO标记为true
         frame->io_pending_ = true;
         frame_table_[id] = frame_table_entry{frame};
         frame->reset_page();
         lock.unlock();
+        // 最后实际发起异步IO
         return start_page_read(op, *frame);
     }
 
@@ -688,6 +710,7 @@ buffer_manager::async_fix_page(buffer_fix_page_op &op)
     if (frame->dirty_) {
         frame_table_[id] = frame_table_entry{frame};
         lock.unlock();
+        // 把脏页写回磁盘
         return start_victim_write_then_read(op, *frame);
     }
 
