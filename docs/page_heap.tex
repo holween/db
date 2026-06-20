@@ -1,9 +1,9 @@
 \section{Heap Page}
 
-本页文档对应 \texttt{waterfall/storage/page\_heap.h} 和
-\texttt{waterfall/storage/page\_heap.cc}。heap 页面只保留堆页特有行为；
-公共页面结构和页内记录写入逻辑由 \texttt{page\_common.h} 和
-\texttt{page\_common.cc} 提供。
+本页文档对应 \code{waterfall/storage/page\_heap.h} 和
+\code{waterfall/storage/page\_heap.cc}。heap 页面只保留堆页特有行为；
+公共页面结构和页内记录写入逻辑由 \code{page\_common.h} 和
+\code{page\_common.cc} 提供。
 
 \subsection{当前接口}
 
@@ -35,7 +35,8 @@ slot 数组中的每个元素保存对应记录的页内偏移量。slot 按插�
 调用顺序：
 
 \begin{enumerate}
-  \item 调用 \texttt{page\_base::initialize\_page()} 清零页面并 placement-new 构造 \texttt{page\_header\_t}。
+  \item 调用 \code{page\_base::initialize\_page()} 清零页面。
+  \item 使用 placement-new 构造 \code{page\_header\_t}。
   \item 调用 \texttt{header()->set\_heap\_page()} 设置 heap page 类型位。
   \item 调用 \texttt{compute\_checksum()} 计算页面校验值。
   \item 调用 \texttt{header()->set\_crc32()} 保存校验值。
@@ -43,12 +44,18 @@ slot 数组中的每个元素保存对应记录的页内偏移量。slot 按插�
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-initialize_page():
-    page_base.initialize_page()
-    header.set_heap_page()
-    header.crc32 = compute_checksum()
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{InitBase}{page\_base.initialize\_page}
+ \SetKwFunction{SetHeap}{header.set\_heap\_page}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \BlankLine
+ \Fn{\code{initialize\_page}$()$}{
+  \InitBase{}\;
+  \SetHeap{}\;
+  $header.crc32 \leftarrow$ \Checksum{}\;
+ }
+ \caption{heap page 初始化}\label{algo:heap-init}
+\end{algorithm}
 
 \subsubsection{\texttt{insert\_record(record\_header, tuple)}}
 
@@ -67,19 +74,24 @@ initialize_page():
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-insert_record(record_header, tuple):
-    err = write_record(record_header, tuple, record_offset)
-    if err != OK:
-        return err
-
-    err = slots.append_slot(record_offset)
-    if err != OK:
-        return err
-
-    header.crc32 = compute_checksum()
-    return OK
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{WriteRecord}{write\_record}
+ \SetKwFunction{AppendSlot}{slots.append\_slot}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \SetKwInOut{Input}{input}\SetKwInOut{Output}{output}
+ \Input{record header and logical tuple}
+ \Output{operation status}
+ \BlankLine
+ \Fn{\code{insert\_record}$(record\_header, tuple)$}{
+  $err \leftarrow$ \WriteRecord{$record\_header, tuple, record\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $err \leftarrow$ \AppendSlot{$record\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $header.crc32 \leftarrow$ \Checksum{}\;
+  \Return \code{OK}\;
+ }
+ \caption{heap page 插入记录}\label{algo:heap-insert}
+\end{algorithm}
 
 \subsubsection{\texttt{get\_record(slot\_index)}}
 
@@ -94,10 +106,14 @@ insert_record(record_header, tuple):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-get_record(slot_index):
-    return slots.get_slot(slot_index)
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{GetSlot}{slots.get\_slot}
+ \BlankLine
+ \Fn{\code{get\_record}$(slot\_index)$}{
+  \Return \GetSlot{$slot\_index$}\;
+ }
+ \caption{heap page 获取记录}\label{algo:heap-get}
+\end{algorithm}
 
 \subsubsection{\texttt{remove\_record(slot\_index)}}
 
@@ -118,21 +134,29 @@ get_record(slot_index):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-remove_record(slot_index):
-    record_offset = slots.get_slot(slot_index)
-    if record_offset == 0:
-        return EINVAL
-
-    record.attach(page + record_offset)
-    if record.is_tombstone():
-        return EINVAL
-
-    mark_record_tombstone(record_offset)
-    slots.remove_slot(slot_index)
-    header.crc32 = compute_checksum()
-    return OK
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{GetSlot}{slots.get\_slot}
+ \SetKwFunction{Attach}{record.attach}
+ \SetKwFunction{IsTombstone}{record.is\_tombstone}
+ \SetKwFunction{MarkTombstone}{mark\_record\_tombstone}
+ \SetKwFunction{RemoveSlot}{slots.remove\_slot}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \SetKwInOut{Input}{input}\SetKwInOut{Output}{output}
+ \Input{slot index}
+ \Output{operation status}
+ \BlankLine
+ \Fn{\code{remove\_record}$(slot\_index)$}{
+  $record\_offset \leftarrow$ \GetSlot{$slot\_index$}\;
+  \If{$record\_offset = 0$}{\Return \code{EINVAL}\;}
+  \Attach{$page + record\_offset$}\;
+  \If{\IsTombstone{}}{\Return \code{EINVAL}\;}
+  \MarkTombstone{$record\_offset$}\;
+  \RemoveSlot{$slot\_index$}\;
+  $header.crc32 \leftarrow$ \Checksum{}\;
+  \Return \code{OK}\;
+ }
+ \caption{heap page 删除记录}\label{algo:heap-remove}
+\end{algorithm}
 
 \subsection{空间管理}
 
@@ -157,7 +181,7 @@ padding、物理记录和一个 slot；成功后更新 \texttt{free\_space} 和 
   \item \texttt{KeepsSlotsInInsertionOrder}：按 \texttt{k2, k1, k3} 乱序插入，验证 slot 按插入顺序排列，记录偏移量递增。
   \item \texttt{RemoveMarksRecordTombstone}：删除 slot 0，验证记录被标记 tombstone、slot 被移除、\texttt{num\_records} 减为 0。
   \item \texttt{InvalidSlotIndex}：插入一条记录后，验证 \texttt{get\_record(1)} 和 \texttt{get\_record(100)} 返回 0。
-  \item \texttt{RemoveInvalidSlot}：在空页面上验证 \texttt{remove\_record(0)} 和 \texttt{remove\_record(100)} 返回错误。
+  \item \code{RemoveInvalidSlot}：在空页面上验证无效删除，确认 \code{remove\_record(0)} 和 \code{remove\_record(100)} 返回错误。
   \item \texttt{RemoveAlreadyRemovedRecord}：插入并删除同一记录后，验证再次删除返回错误。
   \item \texttt{FreeSpaceConsistency}：插入一条记录后，验证 \texttt{free\_size} 减少、\texttt{free\_space} 增加、\texttt{num\_records} 为 1。
   \item \texttt{MultipleInsertAndRemove}：插入三条记录后删除中间记录，验证 \texttt{num\_records} 减为 2、被删记录 tombstone、剩余 slot 索引前移。

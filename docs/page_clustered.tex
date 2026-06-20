@@ -1,9 +1,9 @@
 \section{Clustered Page}
 
-本页文档对应 \texttt{waterfall/storage/page\_clustered.h} 和
-\texttt{waterfall/storage/page\_clustered.cc}。当前实现已经从页面公共层中拆出，
+本页文档对应 \code{waterfall/storage/page\_clustered.h} 和
+\code{waterfall/storage/page\_clustered.cc}。当前实现已经从页面公共层中拆出，
 只保留 clustered 页面特有行为；页面头、slot 管理、记录写入、checksum 等公共逻辑
-由 \texttt{page\_common.h} 和 \texttt{page\_common.cc} 提供。
+由 \code{page\_common.h} 和 \code{page\_common.cc} 提供。
 
 \subsection{当前接口}
 
@@ -39,52 +39,66 @@ Clustered 页面为了保持 slot 有序，内部有四个关键辅助流程：
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-parse_record_key(payload, payload_length, key):
-    if payload is null or payload_length == 0:
-        return kErrorNullPayload
-
-    total_fields_size = decode_uleb128(payload)
-    p = payload + encoded_size(total_fields_size)
-    first_field_size = total_fields_size
-
-    while metadata is still inside payload:
-        offset = decode_uleb128(p)
-        advance p
-        if offset == 0:
-            break
-        first_field_size = offset
-
-    if metadata_size + total_fields_size > payload_length:
-        return kErrorPayloadLengthNotEnough
-    if first_field_size > total_fields_size:
-        return EINVAL
-
-    key = slice(p, first_field_size)
-    return OK
-
-lower_bound_slot(page, key):
-    left = 0
-    right = header.num_records
-    while left < right:
-        mid = left + (right - left) / 2
-        if slot[mid].record_key < key:
-            left = mid + 1
-        else:
-            right = mid
-    return left
-
-find_record_by_key(page, key):
-    i = lower_bound_slot(page, key)
-    while i < header.num_records:
-        cmp = compare_record_key(slot[i], key)
-        if cmp != 0:
-            break
-        if slot[i].record is not tombstone:
-            return slot[i].record_offset
-        i = i + 1
-    return 0
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{Decode}{decode\_uleb128}
+ \SetKwFunction{EncodedSize}{encoded\_size}
+ \SetKwFunction{Slice}{slice}
+ \SetKwFunction{LowerBoundSlot}{lower\_bound\_slot}
+ \SetKwFunction{CompareRecordKey}{compare\_record\_key}
+ \SetKwInOut{Input}{input}\SetKwInOut{Output}{output}
+ \Input{record payload, payload length, target key reference}
+ \Output{parsed key, lower-bound slot, or live record offset}
+ \BlankLine
+ \Fn{\code{parse\_record\_key}$(payload, payload\_length, key)$}{
+  \If{$payload = null$ \KwOr $payload\_length = 0$}{
+   \Return \code{kErrorNullPayload}\;
+  }
+  $total\_fields\_size \leftarrow$ \Decode{$payload$}\;
+  $p \leftarrow payload +$ \EncodedSize{$total\_fields\_size$}\;
+  $first\_field\_size \leftarrow total\_fields\_size$\;
+  \While{$metadata$ is still inside $payload$}{
+   $offset \leftarrow$ \Decode{$p$}\;
+   advance $p$\;
+   \If{$offset = 0$}{\Break\;}
+   $first\_field\_size \leftarrow offset$\;
+  }
+  \If{$metadata\_size + total\_fields\_size > payload\_length$}{
+   \Return \code{kErrorPayloadLengthNotEnough}\;
+  }
+  \If{$first\_field\_size > total\_fields\_size$}{
+   \Return \code{EINVAL}\;
+  }
+  $key \leftarrow$ \Slice{$p, first\_field\_size$}\;
+  \Return \code{OK}\;
+ }
+ \BlankLine
+ \Fn{\code{lower\_bound\_slot}$(page, key)$}{
+  $left \leftarrow 0$; $right \leftarrow header.num\_records$\;
+  \While{$left < right$}{
+   $mid \leftarrow left + (right - left) / 2$\;
+   \eIf{$slot[mid].record\_key < key$}{
+    $left \leftarrow mid + 1$\;
+   }{
+    $right \leftarrow mid$\;
+   }
+  }
+  \Return $left$\;
+ }
+ \BlankLine
+ \Fn{\code{find\_record\_by\_key}$(page, key)$}{
+  $i \leftarrow$ \LowerBoundSlot{$page, key$}\;
+  \While{$i < header.num\_records$}{
+   $cmp \leftarrow$ \CompareRecordKey{$slot[i], key$}\;
+   \If{$cmp \ne 0$}{\Break\;}
+   \If{$slot[i].record$ is not tombstone}{
+    \Return $slot[i].record\_offset$\;
+   }
+   $i \leftarrow i + 1$\;
+  }
+  \Return $0$\;
+ }
+ \caption{clustered page 内部辅助流程}\label{algo:clustered-helpers}
+\end{algorithm}
 
 \subsection{功能与调用顺序}
 
@@ -95,7 +109,8 @@ find_record_by_key(page, key):
 调用顺序：
 
 \begin{enumerate}
-  \item 调用 \texttt{page\_base::initialize\_page()} 清零页面并 placement-new 构造 \texttt{page\_header\_t}。
+  \item 调用 \code{page\_base::initialize\_page()} 清零页面。
+  \item 使用 placement-new 构造 \code{page\_header\_t}。
   \item 调用 \texttt{header()->set\_clustered\_page()} 设置 clustered page 类型位。
   \item 调用 \texttt{compute\_checksum()} 计算页面校验值。
   \item 调用 \texttt{header()->set\_crc32()} 保存校验值。
@@ -103,12 +118,18 @@ find_record_by_key(page, key):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-initialize_page():
-    page_base.initialize_page()
-    header.set_clustered_page()
-    header.crc32 = compute_checksum()
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{InitBase}{page\_base.initialize\_page}
+ \SetKwFunction{SetClustered}{header.set\_clustered\_page}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \BlankLine
+ \Fn{\code{initialize\_page}$()$}{
+  \InitBase{}\;
+  \SetClustered{}\;
+  $header.crc32 \leftarrow$ \Checksum{}\;
+ }
+ \caption{clustered page 初始化}\label{algo:clustered-init}
+\end{algorithm}
 
 \subsubsection{\texttt{insert\_record(record\_header, tuple)}}
 
@@ -130,30 +151,32 @@ slot 插入到 key 的有序位置。若 tuple 为空返回 \texttt{EINVAL}；
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-insert_record(record_header, tuple):
-    if tuple is empty:
-        return EINVAL
-
-    if find_record(tuple[0]) != 0:
-        return EEXIST
-
-    err = write_record(record_header, tuple, record_offset)
-    if err != OK:
-        return err
-
-    err = parse_record_key(page, record_offset, key)
-    if err != OK:
-        return err
-
-    index = lower_bound_slot(page, key)
-    err = slots.insert_slot(index, record_offset)
-    if err != OK:
-        return err
-
-    header.crc32 = compute_checksum()
-    return OK
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{FindRecord}{find\_record}
+ \SetKwFunction{WriteRecord}{write\_record}
+ \SetKwFunction{ParseRecordKey}{parse\_record\_key}
+ \SetKwFunction{LowerBoundSlot}{lower\_bound\_slot}
+ \SetKwFunction{InsertSlot}{slots.insert\_slot}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \SetKwInOut{Input}{input}\SetKwInOut{Output}{output}
+ \Input{record header and logical tuple}
+ \Output{operation status}
+ \BlankLine
+ \Fn{\code{insert\_record}$(record\_header, tuple)$}{
+  \If{$tuple$ is empty}{\Return \code{EINVAL}\;}
+  \If{\FindRecord{$tuple[0]$} $\ne 0$}{\Return \code{EEXIST}\;}
+  $err \leftarrow$ \WriteRecord{$record\_header, tuple, record\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $err \leftarrow$ \ParseRecordKey{$page, record\_offset, key$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $index \leftarrow$ \LowerBoundSlot{$page, key$}\;
+  $err \leftarrow$ \InsertSlot{$index, record\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $header.crc32 \leftarrow$ \Checksum{}\;
+  \Return \code{OK}\;
+ }
+ \caption{clustered page 插入记录}\label{algo:clustered-insert}
+\end{algorithm}
 
 \subsubsection{\texttt{find\_record(key)}}
 
@@ -171,10 +194,14 @@ insert_record(record_header, tuple):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-find_record(key):
-    return find_record_by_key(page, key)
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{FindByKey}{find\_record\_by\_key}
+ \BlankLine
+ \Fn{\code{find\_record}$(key)$}{
+  \Return \FindByKey{$page, key$}\;
+ }
+ \caption{clustered page 查找记录}\label{algo:clustered-find}
+\end{algorithm}
 
 \subsubsection{\texttt{remove\_record(key)}}
 
@@ -191,14 +218,17 @@ find_record(key):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-remove_record(key):
-    record_offset = find_record(key)
-    if record_offset == 0:
-        return
-
-    mark_record_tomstone(record_offset)
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{FindRecord}{find\_record}
+ \SetKwFunction{MarkTombstone}{mark\_record\_tombstone}
+ \BlankLine
+ \Fn{\code{remove\_record}$(key)$}{
+  $record\_offset \leftarrow$ \FindRecord{$key$}\;
+  \If{$record\_offset = 0$}{\Return\;}
+  \MarkTombstone{$record\_offset$}\;
+ }
+ \caption{clustered page 删除记录}\label{algo:clustered-remove}
+\end{algorithm}
 
 \subsubsection{\texttt{update\_record(tuple)}}
 
@@ -225,38 +255,39 @@ remove_record(key):
 
 伪代码如下：
 
-\begin{lstlisting}[language=C++]
-update_record(tuple):
-    if tuple is empty:
-        return EINVAL
-
-    old_offset = find_record(tuple[0])
-    if old_offset == 0:
-        return ENOENT
-
-    old_record.attach(page + old_offset)
-    record_header = old_record.header without tombstone bit
-
-    err = write_record(record_header, tuple, new_offset)
-    if err != OK:
-        return err
-
-    err = parse_record_key(page, new_offset, key)
-    if err != OK:
-        return err
-
-    index = lower_bound_slot(page, key)
-    err = slots.insert_slot(index, new_offset)
-    if err != OK:
-        return err
-
-    err = mark_record_tomstone(old_offset)
-    if err != OK:
-        return err
-
-    header.crc32 = compute_checksum()
-    return OK
-\end{lstlisting}
+\begin{algorithm}[H]
+ \SetKwFunction{FindRecord}{find\_record}
+ \SetKwFunction{Attach}{old\_record.attach}
+ \SetKwFunction{WriteRecord}{write\_record}
+ \SetKwFunction{ParseRecordKey}{parse\_record\_key}
+ \SetKwFunction{LowerBoundSlot}{lower\_bound\_slot}
+ \SetKwFunction{InsertSlot}{slots.insert\_slot}
+ \SetKwFunction{MarkTombstone}{mark\_record\_tombstone}
+ \SetKwFunction{Checksum}{compute\_checksum}
+ \SetKwInOut{Input}{input}\SetKwInOut{Output}{output}
+ \Input{logical tuple whose first field is clustered key}
+ \Output{operation status}
+ \BlankLine
+ \Fn{\code{update\_record}$(tuple)$}{
+  \If{$tuple$ is empty}{\Return \code{EINVAL}\;}
+  $old\_offset \leftarrow$ \FindRecord{$tuple[0]$}\;
+  \If{$old\_offset = 0$}{\Return \code{ENOENT}\;}
+  \Attach{$page + old\_offset$}\;
+  $record\_header \leftarrow old\_record.header$ without tombstone bit\;
+  $err \leftarrow$ \WriteRecord{$record\_header, tuple, new\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $err \leftarrow$ \ParseRecordKey{$page, new\_offset, key$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $index \leftarrow$ \LowerBoundSlot{$page, key$}\;
+  $err \leftarrow$ \InsertSlot{$index, new\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $err \leftarrow$ \MarkTombstone{$old\_offset$}\;
+  \If{$err \ne$ \code{OK}}{\Return $err$\;}
+  $header.crc32 \leftarrow$ \Checksum{}\;
+  \Return \code{OK}\;
+ }
+ \caption{clustered page 更新记录}\label{algo:clustered-update}
+\end{algorithm}
 
 \subsection{空间管理}
 
@@ -279,17 +310,17 @@ padding、物理记录和一个 slot；成功后更新 \texttt{free\_space} 和 
 
 \begin{itemize}
   \item \texttt{Initialize}：初始化页面，验证 clustered 类型位、非 heap 类型位、初始记录数、初始 \texttt{free\_space} 和 checksum。
-  \item \texttt{InsertKeepsSlotsOrderedByKey}：按 \texttt{k2, k1, k3} 乱序插入，验证 slot 按 key 升序排列，并解码记录确认 key/value 内容正确。
+  \item \code{InsertKeepsSlotsOrderedByKey}：按 \texttt{k2, k1, k3} 乱序插入，验证 slot 按 key 升序排列，并解码记录确认 key/value 内容正确。
   \item \texttt{RejectsDuplicateKey}：插入已有 live key，验证返回 \texttt{EEXIST}。
   \item \texttt{RejectsEmptyTuple}：插入空 tuple，验证返回 \texttt{EINVAL}，且页面记录数保持 0。
   \item \texttt{RejectsEmptyFirstField}：插入首字段为空的 tuple，验证插入失败，且页面记录数保持 0。
-  \item \texttt{FindMissingRecordReturnsZero}：在空页和已有 \texttt{k1, k3} 的页面上查找不存在 key，验证都返回 0。
+  \item \code{FindMissingRecordReturnsZero}：在空页和已有 \texttt{k1, k3} 的页面上查找不存在 key，验证都返回 0。
   \item \texttt{RemoveMarksRecordTombstone}：删除 \texttt{k1}，验证 \texttt{k1} 查找不到、\texttt{k2} 仍可查、旧记录被标记 tombstone，slot 数量不减少并刷新 checksum。
   \item \texttt{RemoveMissingRecordIsNoop}：删除不存在 key，验证 \texttt{num\_records}、\texttt{free\_space} 和 checksum 都不变。
-  \item \texttt{InsertSameKeyAfterRemoveUsesNewLiveRecord}：删除 \texttt{k1} 后重新插入同 key，验证旧记录 tombstone，新记录成为可查 live 记录，slot 数量变为 2。
-  \item \texttt{UpdateRecordWritesNewLiveVersionAndTombstonesOld}：更新 \texttt{k1} 的 value，验证新记录可查、旧记录 tombstone、slot 数量增加并刷新 checksum。
-  \item \texttt{UpdateRecordPreservesRecordHeaderFlags}：用 \texttt{kRecordHeaderBtree} 插入后更新，验证新记录保留 btree 标记且不是 tombstone。
-  \item \texttt{UpdateMissingRecordReturnsNoEntry}：更新不存在 key，验证返回 \texttt{ENOENT}。
+  \item \code{InsertSameKeyAfterRemoveUsesNewLiveRecord}：删除 \texttt{k1} 后重新插入同 key，验证旧记录 tombstone，新记录成为可查 live 记录，slot 数量变为 2。
+  \item \code{UpdateRecordWritesNewLiveVersionAndTombstonesOld}：更新 \texttt{k1} 的 value，验证新记录可查、旧记录 tombstone、slot 数量增加并刷新 checksum。
+  \item \code{UpdateRecordPreservesRecordHeaderFlags}：用 \texttt{kRecordHeaderBtree} 插入后更新，验证新记录保留 btree 标记且不是 tombstone。
+  \item \code{UpdateMissingRecordReturnsNoEntry}：更新不存在 key，验证返回 \texttt{ENOENT}。
   \item \texttt{UpdateRejectsEmptyTuple}：更新空 tuple，验证返回 \texttt{EINVAL}。
   \item \texttt{FreeSpaceConsistency}：插入一条记录后，验证 \texttt{free\_size} 减少、\texttt{free\_space} 增加、\texttt{num\_records} 为 1。
   \item \texttt{InsertUntilPageFull}：持续插入唯一 key 的大记录直到页面空间不足，验证最终返回 \texttt{ENOSPC}，记录数等于成功插入数。
