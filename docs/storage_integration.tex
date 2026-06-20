@@ -8,19 +8,19 @@ page、segment、superblock，以及 buffer manager 提供的文件页缓存。
 \subsection{测试覆盖}
 
 \begin{itemize}
-  \item \code{SegmentBitmapTracksClusteredPageWithLookup}：
+  \item \texttt{SegmentBitmapTracksClusteredPageWithLookup}：
         初始化 clustered page，插入记录，把对应 \texttt{page\_id\_t}
         加入 \texttt{segment\_bitmap}，同时验证段成员关系和 clustered page
         按 key 查找、解码出的记录内容正确。
-  \item \code{SegmentBitmapDoesNotChangeHeapSlotTombstoneFlow}：
+  \item \texttt{SegmentBitmapDoesNotChangeHeapSlotTombstoneFlow}：
         初始化 heap page，插入两条记录，把页面加入段后删除第一条记录，
         再把页面从段中移除；验证段成员关系变化不影响 heap page 的 slot 前移、
         tombstone 标记和 \texttt{num\_records} 维护。
-  \item \code{SegmentSerializationStoredInSuperblockPayload}：
+  \item \texttt{SegmentSerializationStoredInSuperblockPayload}：
         将 \texttt{segment\_bitmap} 序列化结果写入 \texttt{superblock.update()}，
         再从 \texttt{superblock.payload()} 反序列化恢复页面集合；连续两次
         \texttt{update()} 后验证读取到的是最新版本。
-  \item \code{BufferBacksSegmentPageAndPersistsHeapRecord}：
+  \item \texttt{BufferBacksSegmentPageAndPersistsHeapRecord}：
         由 \texttt{segment\_bitmap} 记录页面 ID，使用 \texttt{buffer\_manager}
         fix 对应文件页，在返回内存上构造 \texttt{heap\_page} 并插入记录；
         标记 dirty 并 checkpoint 后，用新的 buffer manager 重新读入页面，

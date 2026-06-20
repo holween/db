@@ -22,8 +22,8 @@ frame 仍使用匿名映射内存继续工作。
 \texttt{reset()} 时自动调用 \texttt{buffer\_manager::unfix\_page()}。guard
 只管理 pin 生命周期，不隐式持有 frame latch。
 
-\code{buffer\_fix\_page\_op}、\code{buffer\_flush\_page\_op} 和
-\code{buffer\_checkpoint\_op} 继承 \code{wf::io::async\_task}，分别作为
+\texttt{buffer\_fix\_page\_op}、\texttt{buffer\_flush\_page\_op} 和
+\texttt{buffer\_checkpoint\_op} 继承 \texttt{wf::io::async\_task}，分别作为
 异步 fix、异步 flush 和异步 checkpoint 的 public 操作对象。完成后调用方从
 op 的 \texttt{result\_}、\texttt{guard()} 或 \texttt{flushed\_pages()} 读取结果。
 
@@ -95,6 +95,6 @@ buffer 内部使用 \texttt{page\_read\_task} 和 \texttt{page\_write\_task}
   \item 异步 flush/checkpoint 遇到 pinned dirty frame 返回 \texttt{EBUSY}。
 \end{itemize}
 
-异步测试在运行前探测 \code{io\_uring\_queue\_init}；如果当前内核或沙箱禁止
-\code{io\_uring}，测试会跳过异步用例，避免触发 \code{io\_uring\_service}
+异步测试在运行前探测 \texttt{io\_uring\_queue\_init}；如果当前内核或沙箱禁止
+\texttt{io\_uring}，测试会跳过异步用例，避免触发 \texttt{io\_uring\_service}
 初始化断言。

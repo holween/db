@@ -12,37 +12,32 @@
 
 % 字体
 \RequirePackage{xeCJK, fontenc, xunicode, fontspec}
-% 字体设置
-\setmainfont{Times New Roman}[
+% 英文字体设置
+\setmainfont{Times New Roman}[	% 微软Times
   BoldFont = Times New Roman Bold,
   ItalicFont = Times New Roman Italic,
-  BoldItalicFont = Times New Roman Bold Italic,
-  AutoFakeBold,
-  AutoFakeSlant]
-\setsansfont{Times New Roman}[
-  BoldFont = Times New Roman Bold,
-  ItalicFont = Times New Roman Italic,
-  BoldItalicFont = Times New Roman Bold Italic,
-  AutoFakeBold,
-  AutoFakeSlant]
-\setmonofont{Times New Roman}[
-  BoldFont = Times New Roman Bold,
-  ItalicFont = Times New Roman Italic,
-  BoldItalicFont = Times New Roman Bold Italic,
-  AutoFakeBold,
-  AutoFakeSlant]
-\setCJKmainfont{Source Han Serif SC}[
-  BoldFont = Source Han Serif SC SemiBold,
-  AutoFakeBold,
-  AutoFakeSlant]
-\setCJKsansfont{Source Han Serif SC}[
-  BoldFont = Source Han Serif SC SemiBold,
-  AutoFakeBold,
-  AutoFakeSlant]
+  BoldItalicFont = Times New Roman Bold Italic]
+\setsansfont{Noto Sans}[  % Noto Sans
+  BoldFont = Noto Sans Bold,
+  ItalicFont = Noto Sans Italic,
+  BoldItalicFont = Noto Sans Bold Italic]
+\setmonofont{Source Code Pro}[
+  BoldFont = Source Code Pro Bold,
+  ItalicFont = Source Code Pro Italic,
+  BoldItalicFont = Source Code Pro Bold Italic]
+% 中文字体设置
+\setCJKmainfont{Source Han Serif SC}[	% 思源宋体
+  BoldFont = Source Han Serif SC SemiBold,	% 思源宋体
+  ItalicFont = FZNewKai,      	% 方正新楷
+  BoldItalicFont = FZCuKai] 	% 方正粗楷
+\setCJKsansfont{Source Han Sans SC}[	% 思源黑体
+  BoldFont = Source Han Sans SC Bold,	% 思源黑体
+  ItalicFont = FZFangSong, 			% 方正仿宋
+  BoldItalicFont = HYCuFang]	 	% 汉仪粗仿
 \setCJKmonofont{Source Han Serif SC}[
-  BoldFont = Source Han Serif SC SemiBold,
-  AutoFakeBold,
-  AutoFakeSlant]
+  BoldFont = Source Han Serif SC,
+  ItalicFont = FZNewKai, 		% 方正新楷
+  BoldItalicFont = FZCuKai] 	% 方正粗楷
 \XeTeXlinebreaklocale "zh"
 \XeTeXlinebreakskip = 0pt plus 1pt minus 0.1pt
 
@@ -63,28 +58,16 @@
 % 数学符号
 \RequirePackage{amsmath, amsthm, amssymb, amsfonts, mathrsfs}
 % bookmarks
-\RequirePackage[bookmarks,hidelinks]{hyperref}
+\RequirePackage[bookmarks]{hyperref}
 % 首段缩进
 \RequirePackage{indentfirst}
 % 颜色
 \RequirePackage{xcolor}
 % 浮动，用于支持figure环境的[H]选项
 \RequirePackage{float}
-% 伪代码
-\RequirePackage[ruled,vlined,linesnumbered]{algorithm2e}
-\SetAlgorithmName{Algorithm}{Algorithm}{List of Algorithms}
-\SetAlFnt{\small}
-\SetKwProg{Fn}{Function}{:}{}
-\SetKw{Return}{return}
-\SetKw{Break}{break}
-\SetKw{KwOr}{or}
-\SetKwComment{tcp}{// }{}
 % url
 \RequirePackage{url}
 \urlstyle{same}
-% 长代码标识符允许在字符边界换行
-\RequirePackage{seqsplit}
-\newcommand{\code}[1]{\texttt{\seqsplit{#1}}}
 % verbatim
 \RequirePackage{fancyvrb}
 % 代码

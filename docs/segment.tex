@@ -22,7 +22,7 @@
 可继续使用的空 bitmap 状态。序列化成功时返回值的内存由传入的
 \texttt{object\_arena} 持有，并把 \texttt{error} 设置为 \texttt{utils::OK}。
 空 slice 在反序列化时表示空段；无效 slice 返回
-\code{kErrorDeserializationFailed}，且不替换对象中原有的 bitmap。
+\texttt{kErrorDeserializationFailed}，且不替换对象中原有的 bitmap。
 
 \subsection{Superblock 双缓冲}
 
@@ -45,24 +45,24 @@
 
 \subsection{当前依赖}
 
-段模块依赖页面公共接口中的 \code{page\_id\_t}。它不应依赖
-\code{heap\_page} 或 \code{clustered\_page} 的具体实现。
+段模块依赖页面公共接口中的 \texttt{page\_id\_t}。它不应依赖
+\texttt{heap\_page} 或 \texttt{clustered\_page} 的具体实现。
 
 \subsection{测试覆盖}
 
 当前 \texttt{waterfall/storage/test\_segment.cc} 按以下顺序覆盖段行为：
 
 \begin{itemize}
-  \item \code{DefaultConstructedBitmapIsEmpty}：默认构造 \texttt{segment\_bitmap}，验证为空、数量为 0、不包含任意页面，导出的页面列表为空。
+  \item \texttt{DefaultConstructedBitmapIsEmpty}：默认构造 \texttt{segment\_bitmap}，验证为空、数量为 0、不包含任意页面，导出的页面列表为空。
   \item \texttt{AddDeleteAndMembership}：验证添加页面、重复添加、删除页面、删除不存在页面、成员查询、数量统计和升序导出页面列表。
   \item \texttt{CopyIsIndependent}：验证拷贝构造和拷贝赋值后，源 bitmap 与目标 bitmap 独立修改，互不影响。
-  \item \code{MoveTransfersDataAndLeavesSourceSafe}：验证移动构造和移动赋值会转移页面集合，同时移动后的源对象仍可继续添加页面并安全析构。
-  \item \code{SerializeDeserializeRoundTrip}：验证非空 bitmap 序列化到 arena slice 后，可以反序列化恢复出相同页面集合。
+  \item \texttt{MoveTransfersDataAndLeavesSourceSafe}：验证移动构造和移动赋值会转移页面集合，同时移动后的源对象仍可继续添加页面并安全析构。
+  \item \texttt{SerializeDeserializeRoundTrip}：验证非空 bitmap 序列化到 arena slice 后，可以反序列化恢复出相同页面集合。
   \item \texttt{EmptySegmentRoundTrips}：验证空 bitmap 序列化/反序列化结果仍为空，并验证空 slice 反序列化语义。
-  \item \code{InvalidDeserializationKeepsOriginalBitmap}：传入无效 slice，验证返回 \code{kErrorDeserializationFailed}，且原 bitmap 内容不被替换。
+  \item \texttt{InvalidDeserializationKeepsOriginalBitmap}：传入无效 slice，验证返回 \texttt{kErrorDeserializationFailed}，且原 bitmap 内容不被替换。
   \item \texttt{StartsWithEmptyMetadata}：默认构造 \texttt{superblock}，验证没有 current 副本，payload 为空，standby 副本可用。
   \item \texttt{UpdateCreatesCurrentVersion}：执行一次 \texttt{update()}，验证生成版本 1 的 current 副本，payload 被复制到 arena 中。
-  \item \code{UpdatesAlternateEntriesAndIncreaseVersion}：连续更新三次，验证两个副本交替作为 current，版本号递增，最新 payload 可读。
+  \item \texttt{UpdatesAlternateEntriesAndIncreaseVersion}：连续更新三次，验证两个副本交替作为 current，版本号递增，最新 payload 可读。
   \item \texttt{SelectsNewestValidEntry}：手工构造两个 valid 副本，验证读取时选择版本号更大的副本。
   \item \texttt{InvalidEntryIsNotSelected}：手工构造一个 valid 副本和一个更高版本的 invalid 副本，验证 invalid 副本不会被选为 current。
 \end{itemize}
